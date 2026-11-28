@@ -3,11 +3,11 @@
 <!-- Android build of Worship Station (JUCE's CMake API can't target Android, so this Projucer project
      exists only for the Android Studio exporter). The CI workflow .github/workflows/android.yml clones JUCE 8.0.4
      into Android/JUCE, stages the samples into Android/assets, re-saves this file and runs Gradle. -->
-<JUCERPROJECT id="WsAndr01" name="Worship Station" projectType="audioplug" version="0.1.0"
-              bundleIdentifier="com.robert.worshipstation" companyName="Robert"
+<JUCERPROJECT id="WsAndr01" name="Worship Station 3D" projectType="audioplug" version="0.1.0"
+              bundleIdentifier="com.robert.worshipstation3d" companyName="Robert"
               pluginFormats="buildStandalone" pluginCharacteristicsValue="pluginIsSynth,pluginWantsMidiIn"
-              pluginName="Worship Station" pluginDesc="Worship Station" pluginManufacturer="Robert"
-              pluginManufacturerCode="Rbpa" pluginCode="WsSt" pluginChannelConfigs=""
+              pluginName="Worship Station 3D" pluginDesc="Worship Station 3D" pluginManufacturer="Robert"
+              pluginManufacturerCode="Rbpa" pluginCode="WsS3" pluginChannelConfigs=""
               displaySplashScreen="0" cppLanguageStandard="17" useAppConfig="0"
               addUsingNamespaceToJuceHeader="0" jucerFormatVersion="1"
               defines="JUCE_WEB_BROWSER=0&#10;JUCE_USE_CURL=0&#10;JUCE_DISPLAY_SPLASH_SCREEN=0&#10;JUCE_USE_FLAC=1">

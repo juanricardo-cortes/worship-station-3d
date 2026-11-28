@@ -2,7 +2,7 @@
 #include "PluginProcessor.h"
 #include "HardwareLook.h"
 
-class NordLookAndFeel : public juce::LookAndFeel_V4
+class NordLookAndFeel : public hw::PremiumLookAndFeel
 {
 public:
     NordLookAndFeel();

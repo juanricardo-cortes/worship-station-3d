@@ -20,12 +20,12 @@ jobs:
           - dir: worship-station
             target: WorshipStation_Standalone
             artefacts: WorshipStation_artefacts
-            app: Worship Station.app
+            app: Worship Station 3D.app
             ipa: WorshipStation
           - dir: worship-keys
             target: WorshipKeys_Standalone
             artefacts: WorshipKeys_artefacts
-            app: Worship Keys.app
+            app: Worship Keys 3D.app
             ipa: WorshipKeys
     steps:
       - uses: actions/checkout@v4

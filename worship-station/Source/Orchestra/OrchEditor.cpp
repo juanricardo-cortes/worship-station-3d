@@ -5,8 +5,8 @@ namespace orch
 {
 namespace colours
 {
-const juce::Colour body { 0xff17140f };
-const juce::Colour panel { 0xff221e17 };
+const juce::Colour body { 0xff1c1c1e };
+const juce::Colour panel { 0xff1d1e21 };
 const juce::Colour knob { 0xff0e0c09 };
 const juce::Colour gold { 0xffe0a83a };
 const juce::Colour text { 0xfff4efe6 };
@@ -270,11 +270,11 @@ void OrchestraEditor::paint (juce::Graphics& g)
     background.draw (g, getLocalBounds(), [this] (juce::Graphics& bg, juce::Rectangle<float> r)
     {
         hw::drawChassis (bg, r, colours::body);
-        // walnut header strip with a brass rail underneath
+        // brushed header strip with a thin gold light line underneath
         auto head = r.withBottom ((float) titleArea.getBottom());
-        hw::drawWood (bg, head);
-        bg.setGradientFill (juce::ColourGradient (juce::Colour (0xfff0cf80), 0, head.getBottom(), juce::Colour (0xff7a5a22), 0, head.getBottom() + 3, false));
-        bg.fillRect (head.withY (head.getBottom()).withHeight (3.0f));
+        hw::drawChassis (bg, head, juce::Colour (0xff2a2b2e), true);
+        bg.setColour (colours::gold.withAlpha (0.6f));
+        bg.fillRect (head.withY (head.getBottom()).withHeight (1.0f));
         if (! compact)
         {
             hw::drawScrew (bg, { 10.0f, head.getCentreY() }, 3.5f, 0.5f);
@@ -297,7 +297,7 @@ void OrchestraEditor::paintFullPage (juce::Graphics& g)
 {
     fullBackground.draw (g, fullPage.getLocalBounds(), [this] (juce::Graphics& bg, juce::Rectangle<float>)
     {
-        auto plate = juce::Colour (0xff221e18);
+        auto plate = juce::Colour (0xff26272a);
         hw::drawPlate (bg, faderArea.toFloat(), plate, colours::gold, "SECTIONS", 6.0f, ! compact);
         hw::drawPlate (bg, playArea.toFloat(), plate, colours::gold, "PLAYING", 6.0f, ! compact);
         hw::drawPlate (bg, mixArea.toFloat(), plate, colours::gold, "MIX + HALL", 6.0f, ! compact);
@@ -327,7 +327,7 @@ void OrchestraEditor::paintEasyPage (juce::Graphics& g)
 {
     easyBackground.draw (g, easyPage.getLocalBounds(), [this] (juce::Graphics& bg, juce::Rectangle<float>)
     {
-        auto plate = juce::Colour (0xff221e18);
+        auto plate = juce::Colour (0xff26272a);
         hw::drawPlate (bg, easyArticArea.toFloat(), plate, colours::gold, {}, 8.0f, false);
         for (auto* c : easyFaders)
         {

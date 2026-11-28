@@ -1,7 +1,7 @@
 # Installs Worship Keys: samples -> C:\ProgramData\WorshipKeys\Samples, VST3 -> Common Files\VST3 (needs admin).
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
-$vst3 = Join-Path $root "build\WorshipKeys_artefacts\Release\VST3\Worship Keys.vst3"
+$vst3 = Join-Path $root "build\WorshipKeys_artefacts\Release\VST3\Worship Keys 3D.vst3"
 $samples = Join-Path $root "Samples"
 $sampleDest = Join-Path $env:ProgramData "WorshipKeys\Samples"
 $vstDest = Join-Path $env:CommonProgramFiles "VST3"
@@ -17,5 +17,5 @@ $copy = "New-Item -ItemType Directory -Force '$vstDest' | Out-Null; Copy-Item -P
 if ($isAdmin) { Invoke-Expression $copy }
 else { Start-Process powershell -Verb RunAs -Wait -ArgumentList "-NoProfile", "-Command", $copy }
 
-if (Test-Path (Join-Path $vstDest "Worship Keys.vst3")) { Write-Host "VST3 -> $vstDest\Worship Keys.vst3" }
+if (Test-Path (Join-Path $vstDest "Worship Keys 3D.vst3")) { Write-Host "VST3 -> $vstDest\Worship Keys 3D.vst3" }
 else { throw "VST3 copy failed (admin prompt declined?)" }

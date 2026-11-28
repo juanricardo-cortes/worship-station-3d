@@ -30,15 +30,15 @@ endif()
 juce_add_plugin(WorshipStation
     COMPANY_NAME "Robert"
     PLUGIN_MANUFACTURER_CODE Rbpa
-    PLUGIN_CODE WsSt
+    PLUGIN_CODE WsS3
     FORMATS ${WS_FORMATS}
-    BUNDLE_ID com.robert.worshipstation
+    BUNDLE_ID com.robert.worshipstation3d
     IPHONE_SCREEN_ORIENTATIONS UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
     IPAD_SCREEN_ORIENTATIONS UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
     BACKGROUND_AUDIO_ENABLED TRUE
     REQUIRES_FULL_SCREEN TRUE
     STATUS_BAR_HIDDEN TRUE
-    PRODUCT_NAME "Worship Station"
+    PRODUCT_NAME "Worship Station 3D"
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE

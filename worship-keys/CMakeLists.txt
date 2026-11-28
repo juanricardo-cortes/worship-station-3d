@@ -26,15 +26,15 @@ endif()
 juce_add_plugin(WorshipKeys
     COMPANY_NAME "Robert"
     PLUGIN_MANUFACTURER_CODE Rbpa
-    PLUGIN_CODE WsKy
+    PLUGIN_CODE WsK3
     FORMATS ${WK_FORMATS}
-    BUNDLE_ID com.robert.worshipkeys
+    BUNDLE_ID com.robert.worshipkeys3d
     IPHONE_SCREEN_ORIENTATIONS UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
     IPAD_SCREEN_ORIENTATIONS UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
     BACKGROUND_AUDIO_ENABLED TRUE
     REQUIRES_FULL_SCREEN TRUE
     STATUS_BAR_HIDDEN TRUE
-    PRODUCT_NAME "Worship Keys"
+    PRODUCT_NAME "Worship Keys 3D"
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE

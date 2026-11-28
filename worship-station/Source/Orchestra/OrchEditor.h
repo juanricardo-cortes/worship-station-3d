@@ -3,7 +3,7 @@
 
 namespace orch
 {
-class OrchLookAndFeel : public juce::LookAndFeel_V4
+class OrchLookAndFeel : public hw::PremiumLookAndFeel
 {
 public:
     OrchLookAndFeel();

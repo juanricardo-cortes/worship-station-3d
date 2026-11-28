@@ -6,3 +6,4 @@ dist/
 promo/
 __pycache__/
 *.pyc
+art/out/

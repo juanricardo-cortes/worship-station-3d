@@ -2,14 +2,14 @@
 
 namespace colours
 {
-const juce::Colour body { 0xffb5121b };   // Nord red
+const juce::Colour body { 0xff1b1d21 };   // graphite (the red lives in the light rings)
 const juce::Colour panel { 0xff1d1d20 };
 const juce::Colour knob { 0xff0e0e10 };
 const juce::Colour arc { 0xffff4d4d };
 const juce::Colour text { 0xfff2f2f2 };
 const juce::Colour dim { 0xff9a9aa0 };
 const juce::Colour led { 0xffff3b30 };     // red LEDs / display
-const juce::Colour plate { 0xff26262a };
+const juce::Colour plate { 0xff25282d };
 }
 
 //==============================================================================
@@ -23,7 +23,7 @@ NordLookAndFeel::NordLookAndFeel()
     setColour (juce::ComboBox::arrowColourId, colours::arc);
     setColour (juce::PopupMenu::backgroundColourId, colours::panel);
     setColour (juce::PopupMenu::textColourId, colours::text);
-    setColour (juce::PopupMenu::highlightedBackgroundColourId, colours::body);
+    setColour (juce::PopupMenu::highlightedBackgroundColourId, colours::led.darker (0.8f));
     setColour (juce::Label::textColourId, colours::text);
     setColour (juce::TextButton::buttonColourId, colours::knob);
     setColour (juce::TextButton::buttonOnColourId, colours::arc);
@@ -52,7 +52,7 @@ void NordLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int w, 
 
 void NordLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&, bool over, bool down)
 {
-    hw::drawButton (g, b.getLocalBounds().toFloat(), b.getToggleState(), over, down, colours::body.brighter (0.25f));
+    hw::drawButton (g, b.getLocalBounds().toFloat(), b.getToggleState(), over, down, colours::led);
 }
 
 juce::Label* NordLookAndFeel::createSliderTextBox (juce::Slider& s)

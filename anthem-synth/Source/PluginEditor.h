@@ -2,7 +2,7 @@
 #include "PluginProcessor.h"
 #include "../../worship-keys/Source/HardwareLook.h"
 
-class AnthemLookAndFeel : public juce::LookAndFeel_V4
+class AnthemLookAndFeel : public hw::PremiumLookAndFeel
 {
 public:
     AnthemLookAndFeel();

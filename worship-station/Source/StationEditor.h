@@ -2,7 +2,7 @@
 #include "StationProcessor.h"
 #include "../../worship-keys/Source/HardwareLook.h"
 
-class StationLookAndFeel : public juce::LookAndFeel_V4
+class StationLookAndFeel : public hw::PremiumLookAndFeel
 {
 public:
     StationLookAndFeel();

@@ -2,8 +2,8 @@
 
 namespace colours
 {
-const juce::Colour body { 0xff0b0d17 };
-const juce::Colour panel { 0xff141829 };
+const juce::Colour body { 0xff16181d };
+const juce::Colour panel { 0xff1b1e24 };
 const juce::Colour panelEdge { 0xff252b45 };
 const juce::Colour knob { 0xff090b14 };
 const juce::Colour cyan { 0xff3fd8ff };
@@ -13,7 +13,7 @@ const juce::Colour amber { 0xffffb547 };
 const juce::Colour text { 0xffeef1fb };
 const juce::Colour dim { 0xff8890ab };
 const juce::Colour track { 0xff262c45 };
-const juce::Colour plate { 0xff1c2033 };
+const juce::Colour plate { 0xff23262c };
 }
 
 //==============================================================================
@@ -307,8 +307,8 @@ void AnthemSynthEditor::paint (juce::Graphics& g)
     // Everything that never changes is cached; only the scope + meter redraw every frame.
     background.draw (g, getLocalBounds(), [this] (juce::Graphics& bg, juce::Rectangle<float> r)
     {
-        hw::drawChassis (bg, r, juce::Colour (0xff161a28), true);
-        bg.setGradientFill (juce::ColourGradient (colours::violet.withAlpha (0.10f), 0, 0, juce::Colours::transparentBlack, 0, 200, false));
+        hw::drawChassis (bg, r, juce::Colour (0xff1a1c21), true);
+        bg.setGradientFill (juce::ColourGradient (colours::violet.withAlpha (0.05f), 0, 0, juce::Colours::transparentBlack, 0, 200, false));
         bg.fillRect (r.withHeight (200));
         for (auto cheek : { r.withWidth (8.0f), r.withLeft (r.getRight() - 8.0f) })
         {

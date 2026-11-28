@@ -17,9 +17,9 @@ FetchContent_MakeAvailable(JUCE)
 juce_add_plugin(AnthemSynth
     COMPANY_NAME "Robert"
     PLUGIN_MANUFACTURER_CODE Rbpa
-    PLUGIN_CODE AnSy
+    PLUGIN_CODE AnS3
     FORMATS VST3 Standalone
-    PRODUCT_NAME "Anthem Synth"
+    PRODUCT_NAME "Anthem Synth 3D"
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE
