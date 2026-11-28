@@ -149,6 +149,31 @@ int main (int argc, char** argv)
             os.setPosition (0); os.truncate();
             juce::PNGImageFormat().writeImageToStream (img, os);
         }
+        // An opened pedal on each pack's stage.
+        std::function<stage::Pedal* (juce::Component&)> findPedal = [&] (juce::Component& c) -> stage::Pedal*
+        {
+            if (! c.isVisible() && &c != ed.get()) return nullptr;
+            if (auto* pd = dynamic_cast<stage::Pedal*> (&c)) return pd;
+            for (auto* child : c.getChildren())
+                if (auto* pd = findPedal (*child)) return pd;
+            return nullptr;
+        };
+        for (int p = 0; p < StationProcessor::numPacks; ++p)
+        {
+            st.selectPack (p);
+            for (int i = 0; i < 5; ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (60);
+            if (auto* pedal = findPedal (*ed); pedal != nullptr && pedal->onOpen)
+            {
+                pedal->onOpen();
+                for (int i = 0; i < 8; ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (60);
+                auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+                juce::FileOutputStream os (dir.getChildFile ("station_" + StationProcessor::packNames[p].toLowerCase() + "_pedal.png"));
+                os.setPosition (0); os.truncate();
+                juce::PNGImageFormat().writeImageToStream (img, os);
+            }
+        }
+        st.selectPack (0);
+        for (int i = 0; i < 5; ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (60);
         for (auto* c : ed->getChildren())
             if (auto* b = dynamic_cast<juce::TextButton*> (c); b != nullptr && b->getButtonText() == "CONTROLLER SETUP")
                 b->triggerClick();

@@ -392,7 +392,7 @@ void AnthemSynthProcessor::setStateInformation (const void* data, int size)
         {
             auto state = juce::ValueTree::fromXml (*xml);
             currentProgram = state.getProperty ("program", 0);
-            easyView = state.getProperty ("easyView", true);
+            easyView = state.getProperty ("easyView", false);
             apvts.replaceState (state);
         }
 }

@@ -43,7 +43,7 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     midilearn::Map midiLearn { apvts, "PraiseOrchestra" }; // faders <-> controller CCs, shared by every project
     juce::MidiKeyboardState keyboardState;
-    bool easyView = true; // which editor page is showing, saved with the project
+    bool easyView = false; // MIXER (true) or STAGE (false), saved with the project
 
 private:
     void readParams (Params&, keyspack::fx::Params&);

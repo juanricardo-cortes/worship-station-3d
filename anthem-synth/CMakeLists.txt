@@ -34,7 +34,7 @@ set(AS_DEFINES
     JUCE_VST3_CAN_REPLACE_VST2=0
     JUCE_DISPLAY_SPLASH_SCREEN=0)
 
-target_sources(AnthemSynth PRIVATE Source/PluginProcessor.cpp Source/PluginEditor.cpp)
+target_sources(AnthemSynth PRIVATE Source/PluginProcessor.cpp Source/PluginEditor.cpp ../worship-keys/Source/StageArt.cpp)
 target_compile_definitions(AnthemSynth PUBLIC ${AS_DEFINES})
 target_link_libraries(AnthemSynth
     PRIVATE juce::juce_audio_utils juce::juce_dsp
@@ -42,7 +42,7 @@ target_link_libraries(AnthemSynth
 
 # ---------------------------------------------------------------- offline renderer / test / demo
 juce_add_console_app(AnthemRender PRODUCT_NAME "AnthemRender")
-target_sources(AnthemRender PRIVATE Tools/Render.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp)
+target_sources(AnthemRender PRIVATE Tools/Render.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp ../worship-keys/Source/StageArt.cpp)
 target_compile_definitions(AnthemRender PRIVATE ${AS_DEFINES})
 target_link_libraries(AnthemRender
     PRIVATE juce::juce_audio_utils juce::juce_dsp

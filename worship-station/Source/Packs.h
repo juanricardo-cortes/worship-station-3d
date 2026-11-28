@@ -25,6 +25,7 @@
 #include <utility>
 #include <vector>
 #include "../../worship-keys/Source/HardwareLook.h"
+#include "../../worship-keys/Source/StageLook.h"
 #include "../../worship-keys/Source/AndroidAssets.h"
 #include "../../worship-keys/Source/MidiLearn.h"
 

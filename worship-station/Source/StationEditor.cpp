@@ -39,6 +39,44 @@ StationLookAndFeel::StationLookAndFeel()
 
 void StationLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&, bool over, bool down)
 {
+    // Pack tabs show their instrument on its stage.
+    if (b.getProperties().contains ("hero"))
+    {
+        static juce::Image heroes[] = { stage::blobImage (stageart::hero_piano), stage::blobImage (stageart::hero_synth),
+                                        stage::blobImage (stageart::hero_orchestra) };
+        auto& img = heroes[juce::jlimit (0, 2, (int) b.getProperties()["hero"])];
+        auto r = b.getLocalBounds().toFloat().reduced (1.0f, 1.5f);
+        auto on = b.getToggleState();
+        auto accent = b.findColour (juce::TextButton::buttonOnColourId);
+        if (on)
+        {
+            g.setColour (accent.withAlpha (0.35f));
+            g.fillRoundedRectangle (r.expanded (2.5f), 9.0f);
+        }
+        {
+            juce::Graphics::ScopedSaveState s (g);
+            juce::Path clip;
+            clip.addRoundedRectangle (r, 7.0f);
+            g.reduceClipRegion (clip);
+            g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
+            auto zoom = r.withSizeKeepingCentre (r.getWidth() * 1.25f, r.getHeight() * 1.25f).translated (0, down ? 1.0f : 0.0f);
+            g.drawImage (img, zoom, juce::RectanglePlacement::centred | juce::RectanglePlacement::fillDestination);
+            g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (on ? 0.25f : over ? 0.4f : 0.55f), r.getX(), r.getY(),
+                                                     juce::Colours::black.withAlpha (on ? 0.55f : 0.75f), r.getX(), r.getBottom(), false));
+            g.fillRect (r);
+        }
+        g.setColour (on ? accent : juce::Colours::black.withAlpha (0.9f));
+        g.drawRoundedRectangle (r, 7.0f, on ? 1.6f : 1.0f);
+        if (on)
+        {
+            auto bar = juce::Rectangle<float> (r.getWidth() * 0.3f, 2.5f).withCentre ({ r.getCentreX(), r.getBottom() - 4.0f });
+            g.setColour (accent.withAlpha (0.5f));
+            g.fillRoundedRectangle (bar.expanded (3.0f, 2.0f), 3.0f);
+            g.setColour (accent.brighter (0.6f));
+            g.fillRoundedRectangle (bar, 1.25f);
+        }
+        return;
+    }
     hw::drawButton (g, b.getLocalBounds().toFloat(), b.getToggleState(), over, down, b.findColour (juce::TextButton::buttonOnColourId), 6.0f);
 }
 
@@ -507,6 +545,7 @@ StationEditor::StationEditor (StationProcessor& p) : AudioProcessorEditor (p), p
         auto& b = packButtons[(size_t) i];
         b.setButtonText (packTitles[i]);
         b.setColour (juce::TextButton::buttonOnColourId, colours::pack[i]);
+        b.getProperties().set ("hero", i);
         b.onClick = [this, i] { proc.selectPack (i); };
         addAndMakeVisible (b);
 

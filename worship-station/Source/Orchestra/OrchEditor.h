@@ -48,6 +48,7 @@ private:
     void stepPreset (int delta);
     void setArtic (int index);
     void setEasyView (bool easy);
+    void buildStage();
     void toggleLearn (const juce::String& paramId);
     void placeRow (std::vector<Control*>& row, juce::Rectangle<int> area, int labelH);
     void layoutFullPage (juce::Rectangle<int> area);
@@ -65,8 +66,10 @@ private:
     bool compact = false;
 
     juce::ComboBox presetBox;
-    juce::TextButton prevButton { "<" }, nextButton { ">" }, easyButton { "EASY" }, fullButton { "FULL" };
-    std::array<juce::TextButton, 4> articButtons, easyArticButtons;
+    juce::TextButton prevButton { "<" }, nextButton { ">" }, easyButton { "MIXER" }, fullButton { "STAGE" };
+    std::array<juce::TextButton, 4> articButtons, easyArticButtons, stageArticButtons;
+    hw::Page articStrip;          // the playing-style buttons above the pedalboard
+    stage::StageView stageView;   // the main view: the orchestra stage and the pedalboard
     juce::Label statusLabel;
     hw::Keyboard keyboard;
     hw::CachedBackground background, fullBackground, easyBackground;

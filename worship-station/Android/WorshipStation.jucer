@@ -23,6 +23,7 @@
       <FILE id="WsF00008" name="OrchSampleBank.cpp" compile="1" resource="0" file="../Source/Orchestra/OrchSampleBank.cpp"/>
       <FILE id="WsF00009" name="OrchProcessor.cpp" compile="1" resource="0" file="../Source/Orchestra/OrchProcessor.cpp"/>
       <FILE id="WsF00010" name="OrchEditor.cpp" compile="1" resource="0" file="../Source/Orchestra/OrchEditor.cpp"/>
+      <FILE id="WsF00030" name="StageArt.cpp" compile="1" resource="0" file="../../worship-keys/Source/StageArt.cpp"/>
     </GROUP>
   </MAINGROUP>
   <MODULES>

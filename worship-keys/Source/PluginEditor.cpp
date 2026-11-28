@@ -139,6 +139,8 @@ WorshipKeysEditor::WorshipKeysEditor (WorshipKeysProcessor& p)
 
     easyPanel.onPaint = [this] (juce::Graphics& g) { paintEasy (g); };
     addChildComponent (easyPanel);
+    addChildComponent (stageView);
+    buildStage();
 
     for (int i = 0; i < proc.getNumPrograms(); ++i)
         presetBox.addItem (proc.getProgramName (i), i + 1);
@@ -279,7 +281,60 @@ void WorshipKeysEditor::setEasyView (bool easy)
     easyButton.setToggleState (easy, juce::dontSendNotification);
     fullButton.setToggleState (! easy, juce::dontSendNotification);
     easyPanel.setVisible (easy);
-    viewport.setVisible (! easy);
+    viewport.setVisible (false);   // every control now lives in a pedal on the stage
+    stageView.closePanel();
+    stageView.setVisible (! easy);
+}
+
+void WorshipKeysEditor::buildStage()
+{
+    auto& s = proc.apvts;
+    auto on = [&s] (const juce::String& id) { return stage::above (s, id, -59.9f); };
+    auto any = [&s] (std::initializer_list<const char*> ids)
+    {
+        std::vector<std::function<bool()>> tests;
+        for (auto* id : ids) tests.push_back (stage::above (s, id, 0.001f));
+        return std::function<bool()> ([tests] { for (auto& t : tests) if (t()) return true; return false; });
+    };
+    using P = stage::Param;
+    std::vector<stage::PedalSpec> pedals {
+        { "PIANO", stageart::black, { P { "pianoLevel", "Level" }, P { "pianoTone", "Tone" } },
+          { { "PIANO", { { "pianoModel", "Piano" }, { "pianoLevel", "Level" }, { "pianoTone", "Tone" }, { "pianoLow", "Low Oct" },
+                         { "pianoRelease", "Release" }, { "velCurve", "Touch" } } },
+            { "STACK", { { "stackModel", "Piano" }, { "stackLevel", "Level" } } } }, on ("pianoLevel") },
+        { "E.PIANO", stageart::orange, { P { "epLevel", "Level" }, P { "epTrem", "Tremolo" } },
+          { { "E.PIANO", { { "epLevel", "Level" }, { "epBell", "Bell" }, { "epBark", "Bark" }, { "epDecay", "Decay" },
+                           { "epTrem", "Tremolo" }, { "epTremRate", "Rate" } } } }, on ("epLevel") },
+        { "PAD", stageart::purple, { P { "padLevel", "Level" }, P { "padCutoff", "Cutoff" } },
+          { { "PAD", { { "padLevel", "Level" }, { "padAttack", "Attack" }, { "padRelease", "Release" }, { "padCutoff", "Cutoff" },
+                       { "padReso", "Reso" }, { "padDetune", "Detune" }, { "padMotion", "Motion" }, { "padOctave", "Octave" } } } }, on ("padLevel") },
+        { "BELLS", stageart::gold, { P { "bellLevel", "Level" }, P { "bellTone", "Tone" } },
+          { { "BELLS", { { "bellLevel", "Level" }, { "bellTone", "Tone" }, { "bellDecay", "Decay" }, { "bellOctave", "Octave" } } } }, on ("bellLevel") },
+        { "GRAND", stageart::red, { P { "depth", "Depth" }, P { "hallMix", "Hall" } },
+          { { "GRAND", { { "depth", "Depth" }, { "body", "Body" }, { "width", "Width" }, { "bloom", "Bloom" }, { "hallMix", "Hall" },
+                         { "hallDecay", "Hall Time" } } } }, any ({ "depth", "body", "width", "bloom", "hallMix" }) },
+        { "TONE", stageart::silver, { P { "eqPresence", "Presence" }, P { "comp", "Comp" } },
+          { { "EQ", { { "hpf", "Low Cut" }, { "eqLow", "Low" }, { "eqLowMid", "Low-Mid" }, { "eqPresence", "Presence" }, { "eqAir", "Air" } } },
+            { "DYNAMICS", { { "comp", "Comp" }, { "drive", "Drive" } } } }, nullptr },
+        { "CHORUS / DELAY", stageart::teal, { P { "chorusMix", "Chorus" }, P { "delayMix", "Delay" } },
+          { { "CHORUS / DELAY", { { "chorusMix", "Chorus" }, { "chorusRate", "Rate" }, { "delayMix", "Delay" }, { "delayFeedback", "Repeats" },
+                                  { "delayTime", "Time" } } } }, any ({ "chorusMix", "delayMix" }) },
+        { "REVERB", stageart::blue, { P { "revMix", "Mix" }, P { "revDecay", "Decay" } },
+          { { "REVERB", { { "revMix", "Mix" }, { "revDecay", "Decay" }, { "revSize", "Size" }, { "revPreDelay", "Pre-Delay" },
+                          { "revTone", "Tone" }, { "shimmer", "Shimmer" } } } }, any ({ "revMix" }) },
+        { "MASTER", stageart::white, { P { "master", "Volume" } }, { { "OUTPUT", { { "master", "Master" } } } }, nullptr },
+    };
+    stage::Hooks hooks;
+    hooks.accent = colours::arc;
+    hooks.setupSlider = [this] (juce::Slider& sl, const juce::String& id)
+    {
+        auto* param = proc.apvts.getParameter (id);
+        sl.setDoubleClickReturnValue (true, param->convertFrom0to1 (param->getDefaultValue()));
+        sl.textFromValueFunction = valueFormatter (param->getLabel(), id);
+        sl.updateText();
+    };
+    hooks.rightClick = [this] (const juce::String& id) { showMidiMenu (id); };
+    stageView.setup (s, std::move (pedals), hooks, stage::Hero::piano);
 }
 
 void WorshipKeysEditor::stepPreset (int delta)
@@ -311,6 +366,8 @@ void WorshipKeysEditor::timerCallback()
         shownProgram = proc.getCurrentProgram();
         presetBox.setSelectedId (shownProgram + 1, juce::dontSendNotification);
     }
+    stageView.setTitle (proc.getProgramName (shownProgram), "Worship Keys");
+    stageView.refresh();
 
     for (auto& f : faders)
     {
@@ -463,8 +520,8 @@ void WorshipKeysEditor::resized()
 
     auto views = header.removeFromRight (compact ? 116 : 136);
     auto half = views.getWidth() / 2;
-    fullButton.setBounds (views.removeFromRight (half).withSizeKeepingCentre (half - 4, buttonH));
-    easyButton.setBounds (views.withSizeKeepingCentre (half - 4, buttonH));
+    easyButton.setBounds (views.removeFromRight (half).withSizeKeepingCentre (half - 4, buttonH));
+    fullButton.setBounds (views.withSizeKeepingCentre (half - 4, buttonH));
 
     statusLabel.setVisible (header.getWidth() > 600);
     if (statusLabel.isVisible())
@@ -488,6 +545,7 @@ void WorshipKeysEditor::resized()
     }
 
     easyPanel.setBounds (area);
+    stageView.setBounds (area);
     layoutEasy();
 
     // Wide screens fit everything in 3 rows; small ones get 5 shorter rows that scroll.

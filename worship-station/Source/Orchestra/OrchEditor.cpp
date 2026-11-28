@@ -78,6 +78,8 @@ OrchestraEditor::OrchestraEditor (OrchestraProcessor& p)
     addChildComponent (viewport);
     easyPage.onPaint = [this] (juce::Graphics& g) { paintEasyPage (g); };
     addChildComponent (easyPage);
+    addChildComponent (stageView);
+    buildStage();
 
     for (auto [id, label] : { std::pair { "strings", "STRINGS" }, { "brass", "BRASS" }, { "lowEnd", "LOW END" }, { "timpani", "TIMPANI" },
                               { "hits", "CYMBALS" }, { "octUp", "OCT UP" }, { "octDown", "OCT DOWN" }, { "ensemble", "SIZE" } })
@@ -110,7 +112,7 @@ OrchestraEditor::OrchestraEditor (OrchestraProcessor& p)
     static const char* articNames[] = { "STABS", "SUSTAIN", "STAB + HOLD", "MARCATO" };
     for (int i = 0; i < 4; ++i)
     {
-        for (auto* set : { &articButtons, &easyArticButtons })
+        for (auto* set : { &articButtons, &easyArticButtons, &stageArticButtons })
         {
             auto& b = (*set)[(size_t) i];
             b.setButtonText (articNames[i]);
@@ -119,6 +121,7 @@ OrchestraEditor::OrchestraEditor (OrchestraProcessor& p)
         }
         fullPage.addAndMakeVisible (articButtons[(size_t) i]);
         easyPage.addAndMakeVisible (easyArticButtons[(size_t) i]);
+        articStrip.addAndMakeVisible (stageArticButtons[(size_t) i]);
     }
 
     for (int i = 0; i < proc.getNumPrograms(); ++i)
@@ -211,7 +214,53 @@ void OrchestraEditor::setEasyView (bool easy)
     easyButton.setToggleState (easy, juce::dontSendNotification);
     fullButton.setToggleState (! easy, juce::dontSendNotification);
     easyPage.setVisible (easy);
-    viewport.setVisible (! easy);
+    viewport.setVisible (false);   // every control now lives in a pedal on the stage
+    stageView.closePanel();
+    stageView.setVisible (! easy);
+}
+
+void OrchestraEditor::buildStage()
+{
+    auto& s = proc.apvts;
+    auto on = [&s] (std::initializer_list<const char*> ids)
+    {
+        std::vector<std::function<bool()>> tests;
+        for (auto* id : ids) tests.push_back (stage::above (s, id, -59.9f));
+        return std::function<bool()> ([tests] { for (auto& t : tests) if (t()) return true; return false; });
+    };
+    using P = stage::Param;
+    std::vector<stage::PedalSpec> pedals {
+        { "STRINGS", stageart::cream, { P { "strings", "Level" }, P { "ensemble", "Size" } },
+          { { "STRINGS", { { "strings", "Level" }, { "octUp", "Oct Up" }, { "ensemble", "Size" } } } }, on ({ "strings" }) },
+        { "BRASS", stageart::gold, { P { "brass", "Level" }, P { "accent", "Accent" } },
+          { { "BRASS", { { "brass", "Level" }, { "accent", "Accent At" } } } }, on ({ "brass" }) },
+        { "LOW END", stageart::green, { P { "lowEnd", "Level" }, P { "octDown", "Oct Down" } },
+          { { "LOW END", { { "lowEnd", "Level" }, { "octDown", "Oct Down" } } } }, on ({ "lowEnd" }) },
+        { "PERCUSSION", stageart::red, { P { "timpani", "Timpani" }, P { "hits", "Cymbals" } },
+          { { "PERCUSSION", { { "timpani", "Timpani" }, { "hits", "Cymbals" } } } }, on ({ "timpani", "hits" }) },
+        { "PLAYING", stageart::silver, { P { "holdTime", "Hold" }, P { "susAttack", "Swell" } },
+          { { "PLAYING", { { "holdTime", "Hold Time" }, { "susAttack", "Swell" }, { "release", "Release" }, { "velSens", "Velocity" },
+                           { "split", "L.H. Split" }, { "accent", "Accent At" } } } }, nullptr },
+        { "TONE", stageart::black, { P { "eqPresence", "Presence" }, P { "comp", "Glue" } },
+          { { "EQ", { { "hpf", "Low Cut" }, { "eqLow", "Low" }, { "eqLowMid", "Low-Mid" }, { "eqPresence", "Presence" }, { "eqAir", "Air" } } },
+            { "DYNAMICS", { { "comp", "Glue" }, { "drive", "Drive" } } } }, nullptr },
+        { "DELAY", stageart::teal, { P { "delayMix", "Mix" }, P { "delayFeedback", "Repeats" } },
+          { { "DELAY", { { "delayMix", "Mix" }, { "delayFeedback", "Repeats" }, { "delayTime", "Time" } } } }, stage::above (s, "delayMix", 0.001f) },
+        { "HALL", stageart::blue, { P { "revMix", "Mix" }, P { "revDecay", "Decay" } },
+          { { "HALL", { { "revMix", "Mix" }, { "revDecay", "Decay" }, { "revSize", "Size" }, { "revPreDelay", "Pre-Delay" }, { "revTone", "Tone" } } } },
+          stage::above (s, "revMix", 0.001f) },
+        { "MASTER", stageart::white, { P { "master", "Volume" } }, { { "OUTPUT", { { "master", "Master" } } } }, nullptr },
+    };
+    stage::Hooks hooks;
+    hooks.accent = colours::gold;
+    hooks.setupSlider = [this] (juce::Slider& sl, const juce::String& id)
+    {
+        auto* param = proc.apvts.getParameter (id);
+        sl.setDoubleClickReturnValue (true, param->convertFrom0to1 (param->getDefaultValue()));
+    };
+    hooks.rightClick = [this] (const juce::String& id) { midilearn::showMenu (proc.midiLearn, proc.apvts, id, *this); };
+    articStrip.onPaint = nullptr;
+    stageView.setup (s, std::move (pedals), hooks, stage::Hero::orchestra, &articStrip);
 }
 
 void OrchestraEditor::toggleLearn (const juce::String& paramId)
@@ -248,6 +297,8 @@ void OrchestraEditor::timerCallback()
         shownProgram = proc.getCurrentProgram();
         presetBox.setSelectedId (shownProgram + 1, juce::dontSendNotification);
     }
+    stageView.setTitle (proc.getProgramName (shownProgram), "Praise Orchestra");
+    stageView.refresh();
 
     auto artic = (int) std::lround (proc.apvts.getRawParameterValue ("artic")->load());
     if (artic != shownArtic)
@@ -257,6 +308,7 @@ void OrchestraEditor::timerCallback()
         {
             articButtons[(size_t) i].setToggleState (i == artic, juce::dontSendNotification);
             easyArticButtons[(size_t) i].setToggleState (i == artic, juce::dontSendNotification);
+            stageArticButtons[(size_t) i].setToggleState (i == artic, juce::dontSendNotification);
         }
     }
 
@@ -473,8 +525,8 @@ void OrchestraEditor::resized()
 
     auto views = top.removeFromRight (compact ? 116 : 130);
     auto half = views.getWidth() / 2;
-    fullButton.setBounds (views.removeFromRight (half).reduced (2, 0));
-    easyButton.setBounds (views.reduced (2, 0));
+    easyButton.setBounds (views.removeFromRight (half).reduced (2, 0));
+    fullButton.setBounds (views.reduced (2, 0));
     top.removeFromRight (12);
 
     statusLabel.setVisible (top.getWidth() > 620);
@@ -500,6 +552,13 @@ void OrchestraEditor::resized()
     }
 
     easyPage.setBounds (area);
+    stageView.setBounds (area);
+    {
+        auto strip = articStrip.getLocalBounds();
+        auto bw = strip.getWidth() / 4;
+        for (auto& b : stageArticButtons)
+            b.setBounds (strip.removeFromLeft (bw).reduced (4, 0));
+    }
     layoutEasyPage();
     viewport.setBounds (area);
     layoutFullPage (area);

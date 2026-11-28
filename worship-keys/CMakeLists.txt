@@ -46,7 +46,8 @@ juce_add_plugin(WorshipKeys
 set(WK_SOURCES
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
-    Source/SampleBank.cpp)
+    Source/SampleBank.cpp
+    Source/StageArt.cpp)
 
 set(WK_DEFINES
     JUCE_WEB_BROWSER=0
@@ -73,7 +74,7 @@ endif()
 # Console tool: plays a test progression through every preset and writes WAVs to renders/.
 # Used to sanity-check levels / stability without a DAW.
 juce_add_console_app(WKRender PRODUCT_NAME "WKRender")
-target_sources(WKRender PRIVATE Tools/Render.cpp Source/PluginProcessor.cpp Source/SampleBank.cpp Source/PluginEditor.cpp)
+target_sources(WKRender PRIVATE Tools/Render.cpp Source/PluginProcessor.cpp Source/SampleBank.cpp Source/PluginEditor.cpp Source/StageArt.cpp)
 target_compile_definitions(WKRender PRIVATE ${WK_DEFINES})
 target_link_libraries(WKRender
     PRIVATE juce::juce_audio_utils juce::juce_dsp
@@ -82,7 +83,7 @@ target_link_libraries(WKRender
 # ---------------------------------------------------------------- demo renderer
 # Console tool: renders a CSV of note events through one preset (used for the ad / demo tracks in promo/).
 juce_add_console_app(WKDemo PRODUCT_NAME "WKDemo")
-target_sources(WKDemo PRIVATE Tools/Demo.cpp Source/PluginProcessor.cpp Source/SampleBank.cpp Source/PluginEditor.cpp)
+target_sources(WKDemo PRIVATE Tools/Demo.cpp Source/PluginProcessor.cpp Source/SampleBank.cpp Source/PluginEditor.cpp Source/StageArt.cpp)
 target_compile_definitions(WKDemo PRIVATE ${WK_DEFINES})
 target_link_libraries(WKDemo
     PRIVATE juce::juce_audio_utils juce::juce_dsp

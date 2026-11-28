@@ -2,6 +2,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <map>
 #include "RenderedArt.h"
+#include "StageArt.h"
 #include "UiFonts.h"
 
 // Shared "modern premium hardware" look: ray-traced machined knobs and fader caps (art/render_art.py),
@@ -268,7 +269,7 @@ inline const juce::Image& source (int which)
     static juce::Image silver = loadPng (art::knobSilver, art::knobSilverSize);
     static juce::Image black = loadPng (art::knobBlack, art::knobBlackSize);
     static juce::Image champagne = tinted (silver, 1.0f, 0.88f, 0.68f);
-    static juce::Image cap = loadPng (art::faderCap, art::faderCapSize);
+    static juce::Image cap = loadPng (stageart::fader_cap.data, stageart::fader_cap.size);
     switch (which)
     {
         case 0: return black;
@@ -432,11 +433,11 @@ inline void drawFader (juce::Graphics& g, juce::Rectangle<float> r, float capY, 
         g.fillRoundedRectangle (fill, 1.5f);
     }
 
-    // the cap render: its visible height is ~0.51 of the image width
-    auto capW = juce::jmin (r.getWidth() - 4.0f, maxCapW, capH * 1.75f);
-    auto imgW = capW / art::capWidth;
-    auto imgH = imgW * 176.0f / 200.0f;
-    auto dest = juce::Rectangle<float> (imgW, imgH).withCentre ({ cx, capY + imgH * (0.5f - art::capCentreY) });
+    // the cap render (art/blender/cap.py): its visible height is ~0.8 of its width
+    auto capW = juce::jmin (r.getWidth() - 4.0f, maxCapW, capH * 1.3f);
+    auto imgW = capW / stageart::cap_capWidth;
+    auto imgH = imgW * stageart::cap_capAspect;
+    auto dest = juce::Rectangle<float> (imgW, imgH).withCentre ({ cx, capY + imgH * (0.5f - stageart::cap_capCentreY) });
     detail::drawScaled (g, 3, dest);
 }
 

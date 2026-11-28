@@ -1,6 +1,7 @@
 #pragma once
 #include "PluginProcessor.h"
 #include "HardwareLook.h"
+#include "StageLook.h"
 
 class NordLookAndFeel : public hw::PremiumLookAndFeel
 {
@@ -76,6 +77,7 @@ private:
     void showMidiMenu (const juce::String& paramId);
     void toggleLearn (const juce::String& paramId);
     void setEasyView (bool easy);
+    void buildStage();
     void stepPreset (int delta);
     void layoutRow (std::vector<Section*> row, juce::Rectangle<int> area);
     void layoutEasy();
@@ -92,7 +94,8 @@ private:
     bool compact = false;
 
     juce::ComboBox presetBox;
-    juce::TextButton prevButton { "<" }, nextButton { ">" }, easyButton { "EASY" }, fullButton { "FULL" };
+    juce::TextButton prevButton { "<" }, nextButton { ">" }, easyButton { "MIXER" }, fullButton { "STAGE" };
+    stage::StageView stageView;   // the main view: the piano on stage and the pedalboard
     juce::Label statusLabel;
     hw::Keyboard keyboard;
     hw::CachedBackground background;

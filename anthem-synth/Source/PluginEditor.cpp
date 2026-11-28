@@ -1,5 +1,7 @@
 #include "PluginEditor.h"
 
+static std::function<juce::String (double)> synthValueText (juce::RangedAudioParameter* param, const juce::String& id);
+
 namespace colours
 {
 const juce::Colour body { 0xff16181d };
@@ -78,6 +80,8 @@ AnthemSynthEditor::AnthemSynthEditor (AnthemSynthProcessor& p)
     addChildComponent (viewport);
     easyPage.onPaint = [this] (juce::Graphics& g) { paintEasyPage (g); };
     addChildComponent (easyPage);
+    addChildComponent (stageView);
+    buildStage();
 
     auto* oscA = addSection ("OSC A", cyan, { addChoice ("oscAWave", "Wave"), addKnob ("oscAOct", "Octave"),
                                               addKnob ("detune", "Detune"), addKnob ("oscALevel", "Level") });
@@ -192,9 +196,16 @@ std::unique_ptr<AnthemSynthEditor::Control> AnthemSynthEditor::makeKnob (const j
     c->slider->setViewportIgnoreDragFlag (true); // dragging a knob turns it instead of scrolling the page
     c->sliderAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, id, *c->slider);
 
+    c->slider->textFromValueFunction = synthValueText (param, id);
+    c->slider->updateText();
+    return c;
+}
+
+static std::function<juce::String (double)> synthValueText (juce::RangedAudioParameter* param, const juce::String& id)
+{
     auto unit = param->getLabel();
     auto isInt = dynamic_cast<juce::AudioParameterInt*> (param) != nullptr;
-    c->slider->textFromValueFunction = [unit, isInt, id] (double v) -> juce::String
+    return [unit, isInt, id] (double v) -> juce::String
     {
         if (isInt)        return (v > 0 && id != "bendRange" && id != "arpOct" ? "+" : "") + juce::String (juce::roundToInt (v));
         if (unit == "dB") return (v > 0 ? "+" : "") + juce::String (v, 1) + " dB";
@@ -205,8 +216,6 @@ std::unique_ptr<AnthemSynthEditor::Control> AnthemSynthEditor::makeKnob (const j
         if (id == "fltEnv") return (v > 0 ? "+" : "") + juce::String (juce::roundToInt (v * 100)) + "%";
         return juce::String (juce::roundToInt (v * 100)) + "%";
     };
-    c->slider->updateText();
-    return c;
 }
 
 AnthemSynthEditor::Control* AnthemSynthEditor::addKnob (const juce::String& id, const juce::String& label)
@@ -247,7 +256,59 @@ void AnthemSynthEditor::setEasyView (bool easy)
     easyButton.setToggleState (easy, juce::dontSendNotification);
     fullButton.setToggleState (! easy, juce::dontSendNotification);
     easyPage.setVisible (easy);
-    viewport.setVisible (! easy);
+    viewport.setVisible (false);   // every control now lives in a pedal on the stage
+    stageView.closePanel();
+    stageView.setVisible (! easy);
+}
+
+void AnthemSynthEditor::buildStage()
+{
+    auto& s = proc.apvts;
+    auto any = [&s] (std::initializer_list<const char*> ids)
+    {
+        std::vector<std::function<bool()>> tests;
+        for (auto* id : ids) tests.push_back (stage::above (s, id, 0.001f));
+        return std::function<bool()> ([tests] { for (auto& t : tests) if (t()) return true; return false; });
+    };
+    using P = stage::Param;
+    std::vector<stage::PedalSpec> pedals {
+        { "OSC", stageart::white, { P { "detune", "Detune" }, P { "width", "Width" } },
+          { { "OSC A", { { "oscAWave", "Wave" }, { "oscAOct", "Octave" }, { "detune", "Detune" }, { "oscALevel", "Level" } } },
+            { "OSC B", { { "oscBWave", "Wave" }, { "oscBOct", "Octave" }, { "oscBSemi", "Semi" }, { "oscBFine", "Fine" }, { "oscBLevel", "Level" } } },
+            { "MIX", { { "pw", "PW" }, { "subLevel", "Sub" }, { "noise", "Noise" }, { "width", "Width" } } } }, nullptr },
+        { "FILTER", stageart::purple, { P { "cutoff", "Cutoff" }, P { "reso", "Reso" } },
+          { { "FILTER", { { "cutoff", "Cutoff" }, { "reso", "Reso" }, { "fltEnv", "Env" }, { "keyTrack", "Key Trk" }, { "fltVel", "Vel" }, { "fltDrive", "Drive" } } },
+            { "FILTER ENV", { { "fAtk", "Attack" }, { "fDec", "Decay" }, { "fSus", "Sustain" }, { "fRel", "Release" } } } }, nullptr },
+        { "AMP", stageart::silver, { P { "aAtk", "Attack" }, P { "aRel", "Release" } },
+          { { "AMP ENV", { { "aAtk", "Attack" }, { "aDec", "Decay" }, { "aSus", "Sustain" }, { "aRel", "Release" }, { "velSens", "Velocity" }, { "level", "Level" } } },
+            { "VOICE", { { "voiceMode", "Mode" }, { "glide", "Glide" }, { "bendRange", "Bend" }, { "swell", "Swell" } } } }, nullptr },
+        { "MOTION", stageart::pink, { P { "motionDepth", "Depth" }, P { "lfoRate", "Rate" } },
+          { { "MOTION", { { "motion", "Type" }, { "motionDepth", "Depth" } } },
+            { "LFO", { { "lfoRate", "Rate" }, { "lfoPitch", "Vibrato" }, { "lfoFilter", "Filter" }, { "lfoPwm", "PWM" } } } },
+          any ({ "motionDepth", "lfoPitch", "lfoFilter", "lfoPwm" }) },
+        { "ARP", stageart::orange, { P { "arpGate", "Gate" }, P { "arpOct", "Oct" } },
+          { { "ARP", { { "arpMode", "Mode" }, { "arpRate", "Rate" }, { "arpOct", "Oct" }, { "arpGate", "Gate" } } } }, any ({ "arpMode" }) },
+        { "CHORUS", stageart::teal, { P { "chorusMix", "Mix" }, P { "bright", "Bright" } },
+          { { "TONE", { { "lowCut", "Low Cut" }, { "bright", "Bright" } } },
+            { "CHORUS", { { "chorusMix", "Mix" }, { "chorusRate", "Rate" }, { "chorusDepth", "Depth" } } } }, any ({ "chorusMix" }) },
+        { "DELAY", stageart::green, { P { "delayMix", "Mix" }, P { "delayFeedback", "Repeats" } },
+          { { "DELAY", { { "delayMix", "Mix" }, { "delayFeedback", "Repeats" }, { "delayTime", "Time" } } } }, any ({ "delayMix" }) },
+        { "SHIMMER", stageart::blue, { P { "revMix", "Mix" }, P { "shimmer", "Shimmer" } },
+          { { "SHIMMER REVERB", { { "revMix", "Mix" }, { "revDecay", "Decay" }, { "revSize", "Size" }, { "revTone", "Tone" }, { "shimmer", "Shimmer" } } } },
+          any ({ "revMix" }) },
+        { "MASTER", stageart::black, { P { "master", "Volume" } }, { { "MASTER", { { "bpm", "Tempo" }, { "master", "Level" } } } }, nullptr },
+    };
+    stage::Hooks hooks;
+    hooks.accent = colours::cyan;
+    hooks.setupSlider = [this] (juce::Slider& sl, const juce::String& id)
+    {
+        auto* param = proc.apvts.getParameter (id);
+        sl.setDoubleClickReturnValue (true, param->convertFrom0to1 (param->getDefaultValue()));
+        sl.textFromValueFunction = synthValueText (param, id);
+        sl.updateText();
+    };
+    hooks.rightClick = [this] (const juce::String& id) { midilearn::showMenu (proc.midiLearn, proc.apvts, id, *this); };
+    stageView.setup (s, std::move (pedals), hooks, stage::Hero::synth);
 }
 
 void AnthemSynthEditor::toggleLearn (const juce::String& paramId)
@@ -290,6 +351,8 @@ void AnthemSynthEditor::timerCallback()
         shownProgram = proc.getCurrentProgram();
         presetBox.setSelectedId (shownProgram + 1, juce::dontSendNotification);
     }
+    stageView.setTitle (proc.getProgramName (shownProgram), "Anthem Synth");
+    stageView.refresh();
 
     auto bpmText = juce::String (proc.getEffectiveBpm(), 1) + " BPM" + (proc.isTempoFromHost() ? "  (host)" : "");
     if (tempoLabel.getText() != bpmText)
@@ -502,8 +565,8 @@ void AnthemSynthEditor::resized()
 
     auto views = header.removeFromRight (compact ? 116 : 136);
     auto half = views.getWidth() / 2;
-    fullButton.setBounds (views.removeFromRight (half).withSizeKeepingCentre (half - 4, buttonH));
-    easyButton.setBounds (views.withSizeKeepingCentre (half - 4, buttonH));
+    easyButton.setBounds (views.removeFromRight (half).withSizeKeepingCentre (half - 4, buttonH));
+    fullButton.setBounds (views.withSizeKeepingCentre (half - 4, buttonH));
 
     tempoLabel.setVisible (! compact);
     if (! compact)
@@ -526,6 +589,7 @@ void AnthemSynthEditor::resized()
     }
 
     easyPage.setBounds (area);
+    stageView.setBounds (area);
     layoutEasy();
 
     // Big screens fit everything in 3 rows; small ones get 7 shorter rows that scroll.

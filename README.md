@@ -2,34 +2,51 @@
 
 The same instruments as [vst-worship-keys](https://github.com/juanricardo-cortes/vst-worship-keys)
 (Worship Station: Keys + Synth + Orchestra, plus Worship Keys and Anthem Synth on their own) with the same
-sounds, presets, favorites, transpose pads and controller setup, in a new **modern premium hardware** look:
+sounds, presets, favorites, transpose pads, MIDI learn and controller setup, in a completely different interface:
 
-- **Ray-traced machined knobs**: aluminium (with knurled grips and a spun top), black anodized, and champagne.
-  Each has a soft light ring on the panel in the pack's colour.
-- **Long-throw faders** with brushed aluminium caps and lit level strips.
-- **Anodized graphite panels** with diamond-cut edges, **glass OLED displays** and **backlit keys** with LED bars.
-- **Inter** typeface throughout.
+- **STAGE** (the main view): each pack shows its instrument, rendered in 3D on a lit stage (a concert grand,
+  a flagship synth, an orchestra stage) with the patch name over it. Under it is a **pedalboard**: every section is a
+  3D effect pedal with its main knobs and an LED that lights when the section is in use. Tap a pedal and it opens
+  with all of that section's controls.
+- **MIXER** (MACROS on the Synth): the big faders and knobs for mid-song control, with MIDI learn.
+- The Orchestra's playing styles (Stabs / Sustain / Stab + Hold / Marcato) sit right above its pedals.
+- Pack tabs in Worship Station show each instrument, too.
 
-![Worship Station 3D](art/screens/station_synth.png)
+![Keys](art/screens/station_keys.png)
+![An opened pedal](art/screens/station_keys_pedal.png)
+![Synth](art/screens/station_synth.png)
+![Orchestra](art/screens/station_orchestra.png)
 
 The 3D builds use their own names and plugin IDs (**Worship Station 3D**, **Worship Keys 3D**,
 **Anthem Synth 3D**), so they install next to the classic ones. Sample folders and controller settings
 (`%APPDATA%\WorshipStation`) are shared, so favorites, learned pads and MIDI mappings carry over.
 
-## How the look is made
+## How the art is made
 
-`art/render_art.py` ray-marches the knobs and fader cap (numpy: signed-distance geometry, a studio
-environment of soft boxes, anisotropic brushed-metal reflections, cast and contact shadows). It writes the
-PNGs into `worship-keys/Source/RenderedArt.h`, together with the perspective constants that the code uses to draw
-the pointer and light ring so they line up with the render. Re-run it after changing the geometry or lighting:
+Everything is rendered from scripts, so it can be changed and re-rendered:
 
-    python art/render_art.py          # 320 px renders (the code downsamples per on-screen size)
-    python art/embed_fonts.py         # regenerates UiFonts.h from art/fonts
+| Script | What it makes |
+|---|---|
+| `art/blender/piano.py`, `synth.py`, `orchestra.py` | The stage images (Blender, Cycles) |
+| `art/blender/pedal.py` | The pedals in 12 powder-coat colours, plus where the knobs, LED, label and footswitch are |
+| `art/blender/cap.py` | The MIXER fader cap |
+| `art/render_art.py` | The machined knobs (a small numpy ray-marcher) and their perspective constants |
+| `art/embed_stage.py` | Packs the Blender renders into `worship-keys/Source/StageArt.cpp/.h` |
+| `art/embed_fonts.py` | Embeds the Inter font as `UiFonts.h` |
 
-All drawing goes through `worship-keys/Source/HardwareLook.h` (`hw::drawKnob`, `drawFader`, `drawButton`,
-`drawLCD`, `drawPlate`, `hw::PremiumLookAndFeel`, ...), so each plugin's editor only picks its accent colours.
+    blender -b -P art/blender/piano.py -- art/out/hero_piano.png      (add "preview" for a quick half-size render)
+    blender -b -P art/blender/pedal.py -- art/out/pedals
+    blender -b -P art/blender/cap.py -- art/out/pedals
+    python art/render_art.py
+    python art/embed_stage.py
+
+The pedals and knobs are rendered with the same 24-degree camera tilt, so the code can put live knobs on the
+rendered pedals. All drawing goes through `worship-keys/Source/HardwareLook.h` (knobs, faders, buttons,
+displays) and `StageLook.h` (`stage::StageView`, `stage::Pedal`, `stage::PedalPanel`). Each editor only lists its
+pedals: which parameters go on the pedal, which ones open with it, and what lights the LED.
 
 Build, install and test instructions are in each folder's README (`worship-station/`, `worship-keys/`, `anthem-synth/`).
+`StageArt.cpp` has to be compiled into every target. The CMake files and the Android `.jucer` already include it.
 
 ## Fonts
 

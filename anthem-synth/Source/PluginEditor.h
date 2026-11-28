@@ -1,6 +1,7 @@
 #pragma once
 #include "PluginProcessor.h"
 #include "../../worship-keys/Source/HardwareLook.h"
+#include "../../worship-keys/Source/StageLook.h"
 
 class AnthemLookAndFeel : public hw::PremiumLookAndFeel
 {
@@ -54,6 +55,7 @@ private:
     void paintFullPage (juce::Graphics&);
     void paintEasyPage (juce::Graphics&);
     void setEasyView (bool easy);
+    void buildStage();
     void stepPreset (int delta);
     void toggleLearn (const juce::String& paramId);
 
@@ -67,7 +69,8 @@ private:
     bool compact = false;
 
     juce::ComboBox presetBox;
-    juce::TextButton prevButton { "<" }, nextButton { ">" }, easyButton { "EASY" }, fullButton { "FULL" };
+    juce::TextButton prevButton { "<" }, nextButton { ">" }, easyButton { "MACROS" }, fullButton { "STAGE" };
+    stage::StageView stageView;   // the main view: the synth on stage and the pedalboard
     juce::Label tempoLabel;
     hw::Keyboard keyboard;
     hw::CachedBackground background, fullBackground, easyBackground;

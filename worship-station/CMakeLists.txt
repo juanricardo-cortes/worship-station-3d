@@ -57,7 +57,8 @@ set(WS_CORE_SOURCES
     Source/Orchestra/OrchProcessor.cpp
     Source/Orchestra/OrchEditor.cpp
     Source/StationProcessor.cpp
-    Source/StationEditor.cpp)
+    Source/StationEditor.cpp
+    ${KEYS_DIR}/Source/StageArt.cpp)
 
 set(WS_DEFINES
     JUCE_WEB_BROWSER=0

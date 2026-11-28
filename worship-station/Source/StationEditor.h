@@ -1,6 +1,7 @@
 #pragma once
 #include "StationProcessor.h"
 #include "../../worship-keys/Source/HardwareLook.h"
+#include "../../worship-keys/Source/StageLook.h"
 
 class StationLookAndFeel : public hw::PremiumLookAndFeel
 {

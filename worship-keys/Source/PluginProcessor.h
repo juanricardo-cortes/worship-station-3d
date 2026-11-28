@@ -55,7 +55,7 @@ public:
     void clearAllMidiMappings();
     bool saveMidiMapIfChanged(); // call from the message thread
 
-    bool easyView = true; // which editor page is showing, saved with the project
+    bool easyView = false; // MIXER (true) or STAGE (false), saved with the project
 
     juce::AudioProcessorValueTreeState apvts;
     juce::MidiKeyboardState keyboardState;
