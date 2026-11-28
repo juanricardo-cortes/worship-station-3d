@@ -50,7 +50,8 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     midilearn::Map midiLearn { apvts, "AnthemSynth" }; // knobs <-> controller CCs, shared by every project
     juce::MidiKeyboardState keyboardState;
-    bool easyView = false; // MIXER (true) or STAGE (false), saved with the project
+    bool easyView = false;  // EASY page (big faders / knobs), saved with the project
+    bool mixerView = false; // MIXER page (every control); neither = STAGE
 
 private:
     void readParams (syn::Params&, sfx::Params&);

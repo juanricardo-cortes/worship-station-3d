@@ -37,6 +37,18 @@ for colour in PEDALS:
     im = fade_edges(im.resize((336, 480), Image.LANCZOS), 0.06)
     buf = io.BytesIO(); im.save(buf, "PNG", optimize=True)
     assets.append((f"pedal_{colour}", buf.getvalue()))
+boards = {}
+for pack in ("keys", "synth", "orchestra"):
+    im = Image.open(os.path.join(OUT, f"board_{pack}.png")).convert("RGB")
+    corner = im.getpixel((4, 4))
+    im = im.resize((2400, round(2400 * im.height / im.width)), Image.LANCZOS)
+    buf = io.BytesIO(); im.save(buf, "JPEG", quality=90, optimize=True)
+    assets.append((f"board_{pack}", buf.getvalue()))
+    pedals_meta = {}
+    for line in open(os.path.join(OUT, f"board_{pack}_meta.txt")):
+        parts = line.split()
+        pedals_meta[parts[0]] = [float(v) for v in parts[1:]]
+    boards[pack] = (corner, pedals_meta)
 im = fade_edges(Image.open(os.path.join(OUT, "pedals", "fader_cap.png")).convert("RGBA"), 0.18)
 buf = io.BytesIO(); im.save(buf, "PNG", optimize=True)
 assets.append(("fader_cap", buf.getvalue()))
@@ -61,6 +73,27 @@ h.append("")
 h.append(f"constexpr int numPedalColours = {len(PEDALS)};")
 h.append("enum PedalColour { " + ", ".join(PEDALS) + " };")
 h.append("const Blob& pedal (int colour);")
+h.append("")
+h.append("// Pedalboard renders: per pedal, the top-face rectangle, LED and knob centres (fractions of the image width / height)")
+h.append("// and knob top radius (fraction of the image width).")
+h.append("struct BoardPedal { float l, t, r, b, ledX, ledY; int knobs; float kx[3], ky[3], kr[3]; };")
+h.append("struct Board { const Blob* image; float aspect; unsigned int background; int count; BoardPedal pedals[9]; };")
+for pack, (corner, m) in boards.items():
+    rows = []
+    for i in range(int(m["count"][0])):
+        l, t, r, b = m[f"p{i}"]
+        lx, ly = m[f"p{i}_led"]
+        ks = [m[f"p{i}_k{j}"] for j in range(3) if f"p{i}_k{j}" in m]
+        kx = [k[0] for k in ks] + [0.0] * (3 - len(ks))
+        ky = [k[1] for k in ks] + [0.0] * (3 - len(ks))
+        kr = [k[2] for k in ks] + [0.0] * (3 - len(ks))
+        f = lambda v: f"{v:.5f}f"
+        rows.append("{ " + ", ".join(map(f, (l, t, r, b, lx, ly))) + f", {len(ks)}, {{ " + ", ".join(map(f, kx)) + " }, { "
+                    + ", ".join(map(f, ky)) + " }, { " + ", ".join(map(f, kr)) + " } }")
+    colour = 0xff000000 | (corner[0] << 16) | (corner[1] << 8) | corner[2]
+    h.append(f"inline const Board board{pack.capitalize()} {{ &board_{pack}, {m['aspect'][0]:.6f}f, 0x{colour:08x}u, {len(rows)}, {{")
+    h.append("    " + ",\n    ".join(rows))
+    h.append("} };")
 h.append("")
 h.append("// Pedal render: positions as fractions of the image width (x) and height (y).")
 for k, v in meta.items():

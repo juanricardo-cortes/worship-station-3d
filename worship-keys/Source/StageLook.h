@@ -102,15 +102,43 @@ inline void attachKnob (Knob& k, juce::AudioProcessorValueTreeState& apvts, cons
 }
 
 //==============================================================================
+// A live knob on the rendered pedalboard: the knob itself is in the render, this paints only its pointer.
+struct PointerKnob : public Knob
+{
+    float topRadius = 6.0f;
+
+    void paint (juce::Graphics& g) override
+    {
+        auto c = getLocalBounds().toFloat().getCentre();
+        auto rp = getRotaryParameters();
+        auto pos = (float) valueToProportionOfLength (getValue());
+        auto a = rp.startAngleRadians + pos * (rp.endAngleRadians - rp.startAngleRadians);
+        auto p0 = hw::detail::onEllipse (c, topRadius * 0.18f, a), p1 = hw::detail::onEllipse (c, topRadius * 0.92f, a);
+        auto w = juce::jmax (1.3f, topRadius * 0.17f);
+        g.setColour (juce::Colours::black.withAlpha (0.55f));
+        g.drawLine ({ p0, p1 }, w + 1.4f);
+        g.setColour (juce::Colour (0xfff2f2ee));
+        g.drawLine ({ p0, p1 }, w);
+        if (isMouseOverOrDragging())
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.18f));
+            g.drawEllipse (juce::Rectangle<float> (topRadius * 2.6f, topRadius * 2.6f * art::squash).withCentre (c), 1.2f);
+        }
+    }
+};
+
+// One pedal of the rendered board: its knobs, its LED and the area that opens it.
 class Pedal : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    Pedal (juce::AudioProcessorValueTreeState& apvts, const PedalSpec& s, const Hooks& hooks) : spec (s)
+    Pedal (juce::AudioProcessorValueTreeState& apvts, const PedalSpec& s, const Hooks& hooks, const stageart::BoardPedal& g)
+        : spec (s), geom (g)
     {
-        for (auto& p : spec.knobs)
+        auto n = juce::jmin ((int) spec.knobs.size(), geom.knobs);
+        for (int i = 0; i < n; ++i)
         {
-            auto k = std::make_unique<Knob>();
-            attachKnob (*k, apvts, p.id, hooks, attachments.emplace_back());
+            auto k = std::make_unique<PointerKnob>();
+            attachKnob (*k, apvts, spec.knobs[(size_t) i].id, hooks, attachments.emplace_back());
             addAndMakeVisible (*k);
             knobs.push_back (std::move (k));
         }
@@ -129,48 +157,47 @@ public:
         return true;
     }
 
-    juce::Rectangle<float> pedalArea() const
+    // Places the pedal over the board image drawn at `board` (in the parent's coordinates).
+    void place (juce::Rectangle<float> board)
     {
-        auto r = getLocalBounds().toFloat();
-        auto aspect = 480.0f / 336.0f;
-        auto w = juce::jmin (r.getWidth(), r.getHeight() / aspect);
-        return juce::Rectangle<float> (w, w * aspect).withCentre (r.getCentre()).translated (0, hover ? -2.0f : 0.0f);
+        auto at = [&] (float fx, float fy) { return juce::Point<float> (board.getX() + fx * board.getWidth(), board.getY() + fy * board.getHeight()); };
+        auto area = juce::Rectangle<float> (at (geom.l, geom.t), at (geom.r, geom.b));
+        setBounds (area.expanded (3.0f).toNearestInt());
+        auto origin = getPosition().toFloat();
+        pedalRect = area - origin;
+        led = at (geom.ledX, geom.ledY) - origin;
+        ledR = juce::jmax (1.6f, board.getWidth() * 0.0022f);
+        for (size_t i = 0; i < knobs.size(); ++i)
+        {
+            auto r = geom.kr[i] * board.getWidth();
+            knobs[i]->topRadius = r;
+            knobs[i]->setBounds (juce::Rectangle<float> (r * 3.0f, r * 3.0f).withCentre (at (geom.kx[i], geom.ky[i]) - origin).toNearestInt());
+        }
     }
 
     void paint (juce::Graphics& g) override
     {
-        auto r = pedalArea();
-        drawPedalImage (g, spec.colour, r);
-        auto at = [&] (float fx, float fy) { return juce::Point<float> (r.getX() + fx * r.getWidth(), r.getY() + fy * r.getHeight()); };
-
-        auto light = isLightColour (spec.colour);
-        auto ink = light ? juce::Colour (0xff141414) : juce::Colour (0xfff2f2f0);
-        drawPrinted (g, spec.title, at (stageart::pedal_labelX, stageart::pedal_labelY), r.getWidth() * 0.66f,
-                     hw::uiFont (juce::jmax (8.0f, r.getWidth() * 0.095f), true, 0.10f), ink);
-
-        auto n = (int) knobs.size();
-        for (int i = 0; i < n; ++i)
+        if (hover)
         {
-            auto c = knobCentre (i, r);
-            auto size = knobSize (r);
-            drawPrinted (g, spec.knobs[(size_t) i].label.toUpperCase(), { c.x, c.y + size * 0.56f }, n == 1 ? size * 1.6f : r.getWidth() * 0.9f / (float) n,
-                         hw::uiFont (juce::jmax (6.5f, r.getWidth() * 0.055f), true, 0.06f), ink.withAlpha (0.8f));
+            g.setColour (juce::Colours::white.withAlpha (0.06f));
+            g.fillRoundedRectangle (pedalRect, pedalRect.getWidth() * 0.08f);
+            g.setColour (juce::Colours::white.withAlpha (0.22f));
+            g.drawRoundedRectangle (pedalRect.expanded (1.5f), pedalRect.getWidth() * 0.09f, 1.2f);
         }
-        hw::drawLed (g, at (stageart::pedal_ledX, stageart::pedal_ledY), juce::jmax (1.8f, r.getWidth() * 0.022f), juce::Colour (0xffff3b30), ledOn ? 1.0f : 0.0f);
-    }
-
-    void resized() override
-    {
-        auto r = pedalArea();
-        for (int i = 0; i < (int) knobs.size(); ++i)
+        if (ledOn)
         {
-            auto size = knobSize (r);
-            knobs[(size_t) i]->setBounds (juce::Rectangle<float> (size, size).withCentre (knobCentre (i, r)).toNearestInt());
+            auto red = juce::Colour (0xffff2a1f);
+            g.setGradientFill (juce::ColourGradient (red.withAlpha (0.55f), led.x, led.y, red.withAlpha (0.0f), led.x + ledR * 5.0f, led.y, true));
+            g.fillEllipse (juce::Rectangle<float> (ledR * 10.0f, ledR * 10.0f).withCentre (led));
+            g.setColour (red.brighter (0.3f));
+            g.fillEllipse (juce::Rectangle<float> (ledR * 2.0f, ledR * 2.0f * art::squash).withCentre (led));
+            g.setColour (juce::Colours::white.withAlpha (0.8f));
+            g.fillEllipse (juce::Rectangle<float> (ledR * 0.8f, ledR * 0.6f).withCentre (led.translated (-ledR * 0.25f, -ledR * 0.25f)));
         }
     }
 
-    void mouseEnter (const juce::MouseEvent&) override { hover = true; resized(); repaint(); }
-    void mouseExit (const juce::MouseEvent&) override { hover = false; resized(); repaint(); }
+    void mouseEnter (const juce::MouseEvent&) override { hover = true; repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { hover = false; repaint(); }
     void mouseUp (const juce::MouseEvent& e) override
     {
         if (! e.mouseWasDraggedSinceMouseDown() && onOpen) onOpen();
@@ -179,24 +206,12 @@ public:
     const PedalSpec spec;
 
 private:
-    float knobSize (juce::Rectangle<float> r) const
-    {
-        auto n = knobs.size();
-        auto frac = n == 1 ? stageart::pedal_knob1Size : n == 2 ? stageart::pedal_knob2Size : stageart::pedal_knob3Size;
-        return frac * r.getWidth() * 1.28f;   // the slider box includes the light ring around the knob
-    }
-
-    juce::Point<float> knobCentre (int i, juce::Rectangle<float> r) const
-    {
-        static const float xs1[] = { stageart::pedal_k1_0X }, xs2[] = { stageart::pedal_k2_0X, stageart::pedal_k2_1X },
-                           xs3[] = { stageart::pedal_k3_0X, stageart::pedal_k3_1X, stageart::pedal_k3_2X };
-        auto n = knobs.size();
-        auto fx = n == 1 ? xs1[0] : n == 2 ? xs2[i] : xs3[i];
-        return { r.getX() + fx * r.getWidth(), r.getY() + stageart::pedal_k2_0Y * r.getHeight() };
-    }
-
-    std::vector<std::unique_ptr<Knob>> knobs;
+    const stageart::BoardPedal geom;
+    std::vector<std::unique_ptr<PointerKnob>> knobs;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> attachments;
+    juce::Rectangle<float> pedalRect;
+    juce::Point<float> led;
+    float ledR = 2.0f;
     bool ledOn = false, hover = false;
 };
 
@@ -382,9 +397,6 @@ class StageView : public juce::Component
 public:
     StageView()
     {
-        viewport.setViewedComponent (&board, false);
-        viewport.setScrollBarsShown (false, false, false, true);
-        addAndMakeVisible (viewport);
         panel.onClose = [this] { repaint(); };
         addChildComponent (panel);
     }
@@ -394,18 +406,21 @@ public:
         apvts = &state;
         hooks = std::move (h);
         heroImage = blobImage (hero == Hero::piano ? stageart::hero_piano : hero == Hero::synth ? stageart::hero_synth : stageart::hero_orchestra);
+        board = hero == Hero::piano ? &stageart::boardKeys : hero == Hero::synth ? &stageart::boardSynth : &stageart::boardOrchestra;
+        boardImage = blobImage (*board->image);
         pedals.clear();
-        for (auto& s : specs)
+        for (size_t i = 0; i < specs.size() && (int) i < board->count; ++i)
         {
-            auto p = std::make_unique<Pedal> (state, s, hooks);
+            auto p = std::make_unique<Pedal> (state, specs[i], hooks, board->pedals[i]);
             auto* raw = p.get();
             p->onOpen = [this, raw] { panel.setBounds (getLocalBounds()); panel.open (*apvts, raw->spec, hooks); };
-            board.addAndMakeVisible (*p);
+            addAndMakeVisible (*p);
             pedals.push_back (std::move (p));
         }
         accessory = accessoryComponent;
         if (accessory != nullptr)
             addAndMakeVisible (accessory);
+        panel.toFront (false);
         refresh();
         resized();
     }
@@ -429,7 +444,11 @@ public:
     {
         cached.draw (g, getLocalBounds(), [this] (juce::Graphics& bg, juce::Rectangle<float> r)
         {
-            // the stage: the render fills the hero area (cropped to cover) and fades into the chassis
+            auto stageColour = board != nullptr ? juce::Colour (board->background) : juce::Colour (0xff121315);
+            bg.setColour (stageColour);
+            bg.fillRect (r);
+
+            // the stage: the render fills the hero area (cropped to cover) and fades into the floor
             auto h = heroArea;
             if (heroImage.isValid())
             {
@@ -440,38 +459,26 @@ public:
             }
             auto fade = [&] (juce::Rectangle<float> band, bool horizontal, bool toStart)
             {
-                auto c = juce::Colour (0xff121315);
                 auto p0 = toStart ? band.getTopLeft() : (horizontal ? band.getTopRight() : band.getBottomLeft());
                 auto p1 = toStart ? (horizontal ? band.getTopRight() : band.getBottomLeft()) : band.getTopLeft();
-                bg.setGradientFill (juce::ColourGradient (c, p0, c.withAlpha (0.0f), p1, false));
+                bg.setGradientFill (juce::ColourGradient (stageColour, p0, stageColour.withAlpha (0.0f), p1, false));
                 bg.fillRect (band);
             };
             auto fw = juce::jmin (140.0f, h.getWidth() * 0.12f);
             fade (h.withWidth (fw), true, true);
             fade (h.withLeft (h.getRight() - fw), true, false);
-            fade (h.withTop (h.getBottom() - h.getHeight() * 0.28f), false, false);
-            fade (h.withHeight (24.0f), false, true);
+            fade (h.withTop (h.getBottom() - h.getHeight() * 0.30f), false, false);
+            fade (h.withHeight (20.0f), false, true);
 
-            // the pedalboard: black textured board with two aluminium rails
-            auto b = boardArea;
-            if (! b.isEmpty())
+            // the pedalboard render, fading into the floor at its edges
+            if (boardImage.isValid() && ! boardRect.isEmpty())
             {
-                for (int i = 6; i >= 1; --i)
-                {
-                    bg.setColour (juce::Colours::black.withAlpha (0.06f));
-                    bg.fillRoundedRectangle (b.translated (0, (float) i).expanded ((float) i * 0.8f), 10.0f + (float) i);
-                }
-                bg.setGradientFill (juce::ColourGradient (juce::Colour (0xff17181b), b.getX(), b.getY(), juce::Colour (0xff0b0b0d), b.getX(), b.getBottom(), false));
-                bg.fillRoundedRectangle (b, 10.0f);
-                hw::addGrain (bg, b.reduced (4.0f), 2.2f);
-                for (auto fy : { 0.30f, 0.72f })
-                {
-                    auto rail = juce::Rectangle<float> (b.getX() + 10.0f, b.getY() + b.getHeight() * fy, b.getWidth() - 20.0f, 3.0f);
-                    bg.setGradientFill (juce::ColourGradient (juce::Colour (0xff4a4d53), 0, rail.getY(), juce::Colour (0xff1c1d20), 0, rail.getBottom(), false));
-                    bg.fillRect (rail);
-                }
-                bg.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.16f), b.getX(), b.getY(), juce::Colours::white.withAlpha (0.0f), b.getX(), b.getY() + 18.0f, false));
-                bg.drawRoundedRectangle (b.reduced (0.5f), 10.0f, 1.0f);
+                bg.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
+                bg.drawImage (boardImage, boardRect, juce::RectanglePlacement::stretchToFit);
+                auto bw = juce::jmin (40.0f, boardRect.getWidth() * 0.03f);
+                fade (boardRect.withWidth (bw), true, true);
+                fade (boardRect.withLeft (boardRect.getRight() - bw), true, false);
+                fade (boardRect.withHeight (juce::jmin (16.0f, boardRect.getHeight() * 0.1f)), false, true);
             }
             juce::ignoreUnused (r);
         });
@@ -498,34 +505,19 @@ public:
     {
         auto r = getLocalBounds().toFloat();
         compact = r.getWidth() < 900.0f || r.getHeight() < 420.0f;
-        auto n = (float) juce::jmax (1, (int) pedals.size());
-        auto gap = compact ? 6.0f : 10.0f;
-        auto pedalW = (r.getWidth() - 32.0f - gap * (n - 1.0f)) / n;
-        auto maxH = r.getHeight() * (compact ? 0.56f : 0.46f);
-        pedalW = juce::jmin (pedalW, (maxH - 24.0f) / 1.4286f);
-        auto minW = compact ? 74.0f : 92.0f;
-        auto scroll = pedalW < minW;
-        if (scroll) pedalW = minW;
-        auto pedalH = pedalW * 1.4286f;
-
-        auto boardH = pedalH + (compact ? 16.0f : 24.0f);
-        boardArea = r.removeFromBottom (boardH).reduced (compact ? 4.0f : 8.0f, 0.0f);
+        auto aspect = board != nullptr ? board->aspect : 0.24f;
+        auto boardW = juce::jmin (r.getWidth(), r.getHeight() * (compact ? 0.58f : 0.50f) / aspect);
+        auto boardH = boardW * aspect;
+        auto bottom = r.removeFromBottom (boardH);
+        boardRect = bottom.withSizeKeepingCentre (boardW, boardH);
         if (accessory != nullptr)
         {
             auto acc = r.removeFromBottom (compact ? 44.0f : 54.0f);
             accessory->setBounds (acc.reduced (compact ? 6.0f : 12.0f, 6.0f).toNearestInt());
         }
         heroArea = r;
-
-        viewport.setBounds (boardArea.reduced (4.0f, 0.0f).toNearestInt());
-        auto contentW = scroll ? 16.0f + n * pedalW + (n - 1.0f) * gap : (float) viewport.getWidth();
-        board.setSize ((int) contentW, viewport.getHeight());
-        auto x = scroll ? 8.0f : ((float) viewport.getWidth() - (n * pedalW + (n - 1.0f) * gap)) * 0.5f;
         for (auto& p : pedals)
-        {
-            p->setBounds (juce::Rectangle<float> (x, 0.0f, pedalW, (float) viewport.getHeight()).toNearestInt());
-            x += pedalW + gap;
-        }
+            p->place (boardRect);
         if (panel.isVisible()) panel.setBounds (getLocalBounds());
         cached.invalidate();
     }
@@ -533,14 +525,13 @@ public:
 private:
     juce::AudioProcessorValueTreeState* apvts = nullptr;
     Hooks hooks;
-    juce::Image heroImage;
+    const stageart::Board* board = nullptr;
+    juce::Image heroImage, boardImage;
     std::vector<std::unique_ptr<Pedal>> pedals;
-    juce::Component board;
-    juce::Viewport viewport;
     juce::Component* accessory = nullptr;
     PedalPanel panel;
     hw::CachedBackground cached;
-    juce::Rectangle<float> heroArea, boardArea;
+    juce::Rectangle<float> heroArea, boardRect;
     juce::String title, subtitle;
     bool compact = false;
 };

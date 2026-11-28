@@ -55,7 +55,7 @@ private:
     void layoutEasy();
     void paintFullPage (juce::Graphics&);
     void paintEasyPage (juce::Graphics&);
-    void setEasyView (bool easy);
+    void setView (int view);   // 0 = STAGE, 1 = EASY, 2 = MIXER
     void buildStage();
     void stepPreset (int delta);
     void toggleLearn (const juce::String& paramId);
@@ -70,7 +70,7 @@ private:
     bool compact = false;
 
     juce::ComboBox presetBox;
-    juce::TextButton prevButton { "<" }, nextButton { ">" }, easyButton { "MACROS" }, fullButton { "STAGE" };
+    juce::TextButton prevButton { "<" }, nextButton { ">" }, easyButton { "EASY" }, fullButton { "STAGE" }, mixerButton { "MIXER" };
     stage::StageView stageView;   // the main view: the synth on stage and the pedalboard
     juce::Label tempoLabel;
     hw::Keyboard keyboard;

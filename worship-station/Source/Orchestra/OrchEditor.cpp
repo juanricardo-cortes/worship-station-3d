@@ -134,10 +134,11 @@ OrchestraEditor::OrchestraEditor (OrchestraProcessor& p)
     };
     prevButton.onClick = [this] { stepPreset (-1); };
     nextButton.onClick = [this] { stepPreset (1); };
-    easyButton.onClick = [this] { setEasyView (true); };
-    fullButton.onClick = [this] { setEasyView (false); };
+    easyButton.onClick = [this] { setView (1); };
+    fullButton.onClick = [this] { setView (0); };
+    mixerButton.onClick = [this] { setView (2); };
     addAndMakeVisible (presetBox);
-    for (auto* b : { &prevButton, &nextButton, &easyButton, &fullButton })
+    for (auto* b : { &prevButton, &nextButton, &easyButton, &fullButton, &mixerButton })
         addAndMakeVisible (*b);
 
     statusLabel.setFont (juce::Font (juce::FontOptions (12.0f)));
@@ -153,7 +154,7 @@ OrchestraEditor::OrchestraEditor (OrchestraProcessor& p)
     addAndMakeVisible (keyboard);
 
     setSize (1120, 640);
-    setEasyView (proc.easyView);
+    setView (proc.mixerView ? 2 : proc.easyView ? 1 : 0);
     startTimerHz (15);
     timerCallback();
 }
@@ -208,15 +209,17 @@ void OrchestraEditor::setArtic (int index)
         p->setValueNotifyingHost (p->convertTo0to1 ((float) index));
 }
 
-void OrchestraEditor::setEasyView (bool easy)
+void OrchestraEditor::setView (int view)
 {
-    proc.easyView = easy;
-    easyButton.setToggleState (easy, juce::dontSendNotification);
-    fullButton.setToggleState (! easy, juce::dontSendNotification);
-    easyPage.setVisible (easy);
-    viewport.setVisible (false);   // every control now lives in a pedal on the stage
+    proc.easyView = view == 1;
+    proc.mixerView = view == 2;
+    fullButton.setToggleState (view == 0, juce::dontSendNotification);
+    easyButton.setToggleState (view == 1, juce::dontSendNotification);
+    mixerButton.setToggleState (view == 2, juce::dontSendNotification);
     stageView.closePanel();
-    stageView.setVisible (! easy);
+    stageView.setVisible (view == 0);
+    easyPage.setVisible (view == 1);
+    viewport.setVisible (view == 2);   // every control, section by section
 }
 
 void OrchestraEditor::buildStage()
@@ -523,9 +526,10 @@ void OrchestraEditor::resized()
     titleArea = top.removeFromLeft (compact ? 170 : 290).withY (headRect.getY()).withHeight (headH).withTrimmedLeft (compact ? 0 : 4);
     auto buttonH = top.getHeight();
 
-    auto views = top.removeFromRight (compact ? 116 : 130);
-    auto half = views.getWidth() / 2;
-    easyButton.setBounds (views.removeFromRight (half).reduced (2, 0));
+    auto views = top.removeFromRight (compact ? 180 : 210);
+    auto third = views.getWidth() / 3;
+    mixerButton.setBounds (views.removeFromRight (third).reduced (2, 0));
+    easyButton.setBounds (views.removeFromRight (third).reduced (2, 0));
     fullButton.setBounds (views.reduced (2, 0));
     top.removeFromRight (12);
 

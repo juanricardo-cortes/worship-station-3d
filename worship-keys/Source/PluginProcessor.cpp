@@ -432,6 +432,7 @@ void WorshipKeysProcessor::getStateInformation (juce::MemoryBlock& dest)
     auto state = apvts.copyState();
     state.setProperty ("program", currentProgram, nullptr);
     state.setProperty ("easyView", easyView, nullptr);
+    state.setProperty ("mixerView", mixerView, nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, dest);
 }
@@ -444,6 +445,7 @@ void WorshipKeysProcessor::setStateInformation (const void* data, int size)
             auto state = juce::ValueTree::fromXml (*xml);
             currentProgram = state.getProperty ("program", 0);
             easyView = state.getProperty ("easyView", false);
+            mixerView = state.getProperty ("mixerView", false);
             apvts.replaceState (state);
         }
 }

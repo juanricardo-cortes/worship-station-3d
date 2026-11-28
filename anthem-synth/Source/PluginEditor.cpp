@@ -133,9 +133,10 @@ AnthemSynthEditor::AnthemSynthEditor (AnthemSynthProcessor& p)
     addAndMakeVisible (presetBox);
     prevButton.onClick = [this] { stepPreset (-1); };
     nextButton.onClick = [this] { stepPreset (1); };
-    easyButton.onClick = [this] { setEasyView (true); };
-    fullButton.onClick = [this] { setEasyView (false); };
-    for (auto* b : { &prevButton, &nextButton, &easyButton, &fullButton })
+    easyButton.onClick = [this] { setView (1); };
+    fullButton.onClick = [this] { setView (0); };
+    mixerButton.onClick = [this] { setView (2); };
+    for (auto* b : { &prevButton, &nextButton, &easyButton, &fullButton, &mixerButton })
         addAndMakeVisible (*b);
 
     tempoLabel.setFont (juce::Font (juce::FontOptions (13.0f, juce::Font::bold)));
@@ -154,7 +155,7 @@ AnthemSynthEditor::AnthemSynthEditor (AnthemSynthProcessor& p)
     setResizeLimits (320, 240, 4000, 4000); // the standalone window stretches the editor to fill the screen
    #endif
     setSize (1400, 840);
-    setEasyView (proc.easyView);
+    setView (proc.mixerView ? 2 : proc.easyView ? 1 : 0);
     timerCallback();
     startTimerHz (30);
 }
@@ -250,15 +251,17 @@ AnthemSynthEditor::Control* AnthemSynthEditor::addChoice (const juce::String& id
     return controls.back().get();
 }
 
-void AnthemSynthEditor::setEasyView (bool easy)
+void AnthemSynthEditor::setView (int view)
 {
-    proc.easyView = easy;
-    easyButton.setToggleState (easy, juce::dontSendNotification);
-    fullButton.setToggleState (! easy, juce::dontSendNotification);
-    easyPage.setVisible (easy);
-    viewport.setVisible (false);   // every control now lives in a pedal on the stage
+    proc.easyView = view == 1;
+    proc.mixerView = view == 2;
+    fullButton.setToggleState (view == 0, juce::dontSendNotification);
+    easyButton.setToggleState (view == 1, juce::dontSendNotification);
+    mixerButton.setToggleState (view == 2, juce::dontSendNotification);
     stageView.closePanel();
-    stageView.setVisible (! easy);
+    stageView.setVisible (view == 0);
+    easyPage.setVisible (view == 1);
+    viewport.setVisible (view == 2);   // every control, section by section
 }
 
 void AnthemSynthEditor::buildStage()
@@ -563,10 +566,11 @@ void AnthemSynthEditor::resized()
     if (scopeW > 0)
         header.removeFromRight (12);
 
-    auto views = header.removeFromRight (compact ? 116 : 136);
-    auto half = views.getWidth() / 2;
-    easyButton.setBounds (views.removeFromRight (half).withSizeKeepingCentre (half - 4, buttonH));
-    fullButton.setBounds (views.withSizeKeepingCentre (half - 4, buttonH));
+    auto views = header.removeFromRight (compact ? 180 : 210);
+    auto third = views.getWidth() / 3;
+    mixerButton.setBounds (views.removeFromRight (third).withSizeKeepingCentre (third - 4, buttonH));
+    easyButton.setBounds (views.removeFromRight (third).withSizeKeepingCentre (third - 4, buttonH));
+    fullButton.setBounds (views.withSizeKeepingCentre (third - 4, buttonH));
 
     tempoLabel.setVisible (! compact);
     if (! compact)

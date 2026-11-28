@@ -215,23 +215,31 @@ int main (int argc, char** argv)
         {
             hw::safeAreaOverride() = juce::BorderSize<int> (0, 59, 21, 59); // top, left, bottom, right
             for (int p = 0; p < StationProcessor::numPacks; ++p)
-                for (int easy = 1; easy >= 0; --easy)
+                for (int view = 0; view < 3; ++view)   // STAGE, EASY, MIXER
                 {
                     auto& pack = st.getPack (p);
-                    if (auto* k = dynamic_cast<keyspack::WorshipKeysProcessor*> (&pack)) k->easyView = easy != 0;
-                    if (auto* sy = dynamic_cast<synthpack::AnthemSynthProcessor*> (&pack)) sy->easyView = easy != 0;
-                    if (auto* o = dynamic_cast<orch::OrchestraProcessor*> (&pack)) o->easyView = easy != 0;
+                    auto easy = view == 1, mixer = view == 2;
+                    if (auto* k = dynamic_cast<keyspack::WorshipKeysProcessor*> (&pack)) { k->easyView = easy; k->mixerView = mixer; }
+                    if (auto* sy = dynamic_cast<synthpack::AnthemSynthProcessor*> (&pack)) { sy->easyView = easy; sy->mixerView = mixer; }
+                    if (auto* o = dynamic_cast<orch::OrchestraProcessor*> (&pack)) { o->easyView = easy; o->mixerView = mixer; }
                     std::unique_ptr<juce::AudioProcessorEditor> ed (pack.createEditor());
                     ed->setSize (phone.w, phone.h);
                     for (int i = 0; i < 5; ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (60);
                     auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f);
                     juce::FileOutputStream os (dir.getChildFile (juce::String ("phone_") + phone.name + "_" + StationProcessor::packNames[p].toLowerCase()
-                                                                 + (easy ? "_easy" : "_full") + ".png"));
+                                                                 + (view == 0 ? "_stage" : view == 1 ? "_easy" : "_mixer") + ".png"));
                     os.setPosition (0); os.truncate();
                     juce::PNGImageFormat().writeImageToStream (img, os);
                 }
             // The whole Station frame (pack buttons + embedded pack) and the controller setup page.
             {
+                for (int p = 0; p < StationProcessor::numPacks; ++p)   // the Station opens each pack on its STAGE
+                {
+                    auto& pack = st.getPack (p);
+                    if (auto* k = dynamic_cast<keyspack::WorshipKeysProcessor*> (&pack)) k->easyView = k->mixerView = false;
+                    if (auto* sy = dynamic_cast<synthpack::AnthemSynthProcessor*> (&pack)) sy->easyView = sy->mixerView = false;
+                    if (auto* o = dynamic_cast<orch::OrchestraProcessor*> (&pack)) o->easyView = o->mixerView = false;
+                }
                 std::unique_ptr<juce::AudioProcessorEditor> ed (st.createEditor());
                 ed->setSize (phone.w, phone.h);
                 auto snap = [&] (const juce::String& name)

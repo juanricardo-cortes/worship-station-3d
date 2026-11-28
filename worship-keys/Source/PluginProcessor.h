@@ -55,7 +55,8 @@ public:
     void clearAllMidiMappings();
     bool saveMidiMapIfChanged(); // call from the message thread
 
-    bool easyView = false; // MIXER (true) or STAGE (false), saved with the project
+    bool easyView = false;  // EASY page (big faders / knobs), saved with the project
+    bool mixerView = false; // MIXER page (every control); neither = STAGE
 
     juce::AudioProcessorValueTreeState apvts;
     juce::MidiKeyboardState keyboardState;

@@ -157,9 +157,10 @@ WorshipKeysEditor::WorshipKeysEditor (WorshipKeysProcessor& p)
 
     prevButton.onClick = [this] { stepPreset (-1); };
     nextButton.onClick = [this] { stepPreset (1); };
-    easyButton.onClick = [this] { setEasyView (true); };
-    fullButton.onClick = [this] { setEasyView (false); };
-    for (auto* b : { &prevButton, &nextButton, &easyButton, &fullButton })
+    easyButton.onClick = [this] { setView (1); };
+    fullButton.onClick = [this] { setView (0); };
+    mixerButton.onClick = [this] { setView (2); };
+    for (auto* b : { &prevButton, &nextButton, &easyButton, &fullButton, &mixerButton })
         addAndMakeVisible (*b);
 
     statusLabel.setFont (juce::Font (juce::FontOptions (12.0f)));
@@ -176,7 +177,7 @@ WorshipKeysEditor::WorshipKeysEditor (WorshipKeysProcessor& p)
     setResizeLimits (320, 240, 4000, 4000); // the standalone window stretches the editor to fill the screen
    #endif
     setSize (1120, 720);
-    setEasyView (proc.easyView);
+    setView (proc.mixerView ? 2 : proc.easyView ? 1 : 0);
     timerCallback();
     startTimerHz (15);
 }
@@ -275,15 +276,17 @@ void WorshipKeysEditor::showMidiMenu (const juce::String& paramId)
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition());
 }
 
-void WorshipKeysEditor::setEasyView (bool easy)
+void WorshipKeysEditor::setView (int view)
 {
-    proc.easyView = easy;
-    easyButton.setToggleState (easy, juce::dontSendNotification);
-    fullButton.setToggleState (! easy, juce::dontSendNotification);
-    easyPanel.setVisible (easy);
-    viewport.setVisible (false);   // every control now lives in a pedal on the stage
+    proc.easyView = view == 1;
+    proc.mixerView = view == 2;
+    fullButton.setToggleState (view == 0, juce::dontSendNotification);
+    easyButton.setToggleState (view == 1, juce::dontSendNotification);
+    mixerButton.setToggleState (view == 2, juce::dontSendNotification);
     stageView.closePanel();
-    stageView.setVisible (! easy);
+    stageView.setVisible (view == 0);
+    easyPanel.setVisible (view == 1);
+    viewport.setVisible (view == 2);   // every control, section by section
 }
 
 void WorshipKeysEditor::buildStage()
@@ -518,10 +521,11 @@ void WorshipKeysEditor::resized()
     auto buttonH = compact ? 28 : 30;
     titleArea = header.removeFromLeft (compact ? 176 : 260);
 
-    auto views = header.removeFromRight (compact ? 116 : 136);
-    auto half = views.getWidth() / 2;
-    easyButton.setBounds (views.removeFromRight (half).withSizeKeepingCentre (half - 4, buttonH));
-    fullButton.setBounds (views.withSizeKeepingCentre (half - 4, buttonH));
+    auto views = header.removeFromRight (compact ? 180 : 210);
+    auto third = views.getWidth() / 3;
+    mixerButton.setBounds (views.removeFromRight (third).withSizeKeepingCentre (third - 4, buttonH));
+    easyButton.setBounds (views.removeFromRight (third).withSizeKeepingCentre (third - 4, buttonH));
+    fullButton.setBounds (views.withSizeKeepingCentre (third - 4, buttonH));
 
     statusLabel.setVisible (header.getWidth() > 600);
     if (statusLabel.isVisible())

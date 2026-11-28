@@ -77,7 +77,7 @@ private:
     Control* addChoice (const juce::String& id, const juce::String& label, const juce::StringArray& items, int firstItemId);
     void showMidiMenu (const juce::String& paramId);
     void toggleLearn (const juce::String& paramId);
-    void setEasyView (bool easy);
+    void setView (int view);   // 0 = STAGE, 1 = EASY, 2 = MIXER
     void buildStage();
     void stepPreset (int delta);
     void layoutRow (std::vector<Section*> row, juce::Rectangle<int> area);
@@ -95,7 +95,7 @@ private:
     bool compact = false;
 
     juce::ComboBox presetBox;
-    juce::TextButton prevButton { "<" }, nextButton { ">" }, easyButton { "MIXER" }, fullButton { "STAGE" };
+    juce::TextButton prevButton { "<" }, nextButton { ">" }, easyButton { "EASY" }, fullButton { "STAGE" }, mixerButton { "MIXER" };
     stage::StageView stageView;   // the main view: the piano on stage and the pedalboard
     juce::Label statusLabel;
     hw::Keyboard keyboard;
