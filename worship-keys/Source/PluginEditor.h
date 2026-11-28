@@ -40,6 +40,7 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    void parentHierarchyChanged() override { resized(); }   // hosted in Worship Station or not
 
 private:
     struct Control

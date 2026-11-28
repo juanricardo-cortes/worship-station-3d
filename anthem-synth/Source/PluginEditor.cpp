@@ -577,6 +577,10 @@ void AnthemSynthEditor::resized()
     prevButton.setBounds (presetRow.removeFromLeft (buttonH));
     nextButton.setBounds (presetRow.removeFromRight (buttonH));
     presetBox.setBounds (presetRow.reduced (6, 0));
+    // Inside Worship Station its patch bar is the one patch selector.
+    auto hosted = findParentComponentOfClass<juce::AudioProcessorEditor>() != nullptr;
+    for (auto* c : { (juce::Component*) &presetBox, (juce::Component*) &prevButton, (juce::Component*) &nextButton })
+        c->setVisible (! hosted);
     area.removeFromTop (compact ? 6 : 8);
 
     // On a short screen the MIDI keyboard is the input, so drop the on-screen one.

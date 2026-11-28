@@ -538,6 +538,10 @@ void OrchestraEditor::resized()
     prevButton.setBounds (presetRow.removeFromLeft (buttonH));
     nextButton.setBounds (presetRow.removeFromRight (buttonH));
     presetBox.setBounds (presetRow.reduced (4, 0));
+    // Inside Worship Station its patch bar is the one patch selector.
+    auto hosted = findParentComponentOfClass<juce::AudioProcessorEditor>() != nullptr;
+    for (auto* c : { (juce::Component*) &presetBox, (juce::Component*) &prevButton, (juce::Component*) &nextButton })
+        c->setVisible (! hosted);
 
     auto area = safe.reduced (compact ? 10 : 16, compact ? 6 : 4);
     area.removeFromTop (compact ? 2 : 6);

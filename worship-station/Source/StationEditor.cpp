@@ -80,6 +80,33 @@ void StationLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& 
     hw::drawButton (g, b.getLocalBounds().toFloat(), b.getToggleState(), over, down, b.findColour (juce::TextButton::buttonOnColourId), 6.0f);
 }
 
+// A slide switch: a pill track that lights gold when on, a metal thumb, and the label beside it.
+void StationLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool over, bool)
+{
+    auto r = b.getLocalBounds().toFloat();
+    auto on = b.getToggleState();
+    auto trackH = juce::jmin (24.0f, r.getHeight() - 8.0f), trackW = trackH * 1.85f;
+    auto track = juce::Rectangle<float> (trackW, trackH).withPosition (r.getX() + 2.0f, r.getCentreY() - trackH * 0.5f);
+    hw::drawInset (g, track, on ? colours::gold.darker (0.9f) : juce::Colour (0xff0a0b0c), trackH * 0.5f);
+    if (on)
+    {
+        g.setColour (colours::gold.withAlpha (0.55f));
+        g.fillRoundedRectangle (track.reduced (2.0f), trackH * 0.5f - 2.0f);
+    }
+    auto t = trackH - 4.0f;
+    auto thumb = juce::Rectangle<float> (t, t).withCentre ({ on ? track.getRight() - trackH * 0.5f : track.getX() + trackH * 0.5f, track.getCentreY() });
+    g.setColour (juce::Colours::black.withAlpha (0.5f));
+    g.fillEllipse (thumb.translated (0, 1.5f).expanded (1.0f));
+    g.setGradientFill (juce::ColourGradient (juce::Colour (over ? 0xfff4f5f7 : 0xffe2e4e8), thumb.getX(), thumb.getY(),
+                                             juce::Colour (0xff8a8e96), thumb.getX(), thumb.getBottom(), false));
+    g.fillEllipse (thumb);
+    g.setColour (juce::Colours::black.withAlpha (0.35f));
+    g.drawEllipse (thumb, 0.8f);
+    g.setColour (on ? colours::gold.brighter (0.3f) : colours::dim);
+    g.setFont (juce::Font (juce::FontOptions (juce::jmin (14.0f, r.getHeight() * 0.42f), juce::Font::bold)));
+    g.drawText (b.getButtonText(), r.withTrimmedLeft (trackW + 10.0f), juce::Justification::centredLeft);
+}
+
 void StationLookAndFeel::drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& box)
 {
     hw::drawLCD (g, juce::Rectangle<int> (w, h).toFloat(), juce::Colour (0xff9fd8ff), box.isEnabled());
@@ -407,23 +434,14 @@ PatchBar::PatchBar (StationProcessor& p) : proc (p)
         proc.toggleFavorite (pack, proc.getPack (pack).getCurrentProgram());
     };
 
-    favOnly.setColour (juce::TextButton::buttonOnColourId, colours::gold.darker (0.35f));
     favOnly.setTooltip ("Show only favorites, and make the patch wheel / buttons step through just them");
-    favOnly.onClick = [this] { proc.setFavoritesOnly (! proc.getFavoritesOnly()); };
+    favOnly.onClick = [this] { proc.setFavoritesOnly (favOnly.getToggleState()); };
 
     down.onClick = [this] { proc.setTranspose (proc.getTranspose() - 1); };
     up.onClick = [this] { proc.setTranspose (proc.getTranspose() + 1); };
     down.setTooltip ("Transpose down a semitone");
     up.setTooltip ("Transpose up a semitone");
 
-    for (int i = 0; i < StationProcessor::numPads; ++i)
-    {
-        auto& pad = pads[(size_t) i];
-        pad.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff2f9e5a));
-        pad.setTooltip ("Pad " + juce::String (i + 1) + ": press = transpose, press again = back to 0 (set the amounts in CONTROLLER SETUP)");
-        pad.onClick = [this, i] { proc.pressPad (i); };
-        addAndMakeVisible (pad);
-    }
     for (juce::Component* c : { (juce::Component*) &prev, (juce::Component*) &patches, (juce::Component*) &next, (juce::Component*) &star,
                                 (juce::Component*) &favOnly, (juce::Component*) &down, (juce::Component*) &up })
         addAndMakeVisible (c);
@@ -466,13 +484,6 @@ void PatchBar::refresh()
     star.setToggleState (proc.isFavorite (pack, program), juce::dontSendNotification);
     favOnly.setToggleState (proc.getFavoritesOnly(), juce::dontSendNotification);
 
-    auto active = proc.getActivePad();
-    for (int i = 0; i < StationProcessor::numPads; ++i)
-    {
-        pads[(size_t) i].setButtonText (StationProcessor::formatSemitones (proc.getPadSemitones (i)));
-        pads[(size_t) i].setToggleState (i == active, juce::dontSendNotification);
-    }
-
     auto saved = proc.takePadSavedEvent();
     if (saved >= 0)
     {
@@ -492,14 +503,27 @@ void PatchBar::paint (juce::Graphics& g)
     g.setColour (juce::Colours::black);
     g.fillRect (r.withTop (r.getBottom() - 1.0f));
 
-    // Transpose readout: an LCD between the - / + buttons. Green while transposed.
+    // Transpose readout between the - / + buttons: how many semitones up or down. Green while transposed.
     auto t = proc.getTranspose();
     auto colour = t == 0 ? juce::Colour (0xff9fd8ff) : juce::Colour (0xff7fe08a);
-    hw::drawLCD (g, transposeArea.toFloat(), colour, true);
-    g.setColour (colour);
-    g.setFont (juce::Font (juce::FontOptions (status.isNotEmpty() ? 11.0f : 14.0f, juce::Font::bold)));
-    g.drawText (status.isNotEmpty() ? status : "KEY " + (t == 0 ? juce::String ("0") : StationProcessor::formatSemitones (t)),
-                transposeArea, juce::Justification::centred);
+    auto lcd = transposeArea.toFloat();
+    hw::drawLCD (g, lcd, colour, true);
+    if (status.isNotEmpty())
+    {
+        g.setColour (colour);
+        g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
+        g.drawText (status, transposeArea, juce::Justification::centred);
+    }
+    else
+    {
+        auto inner = lcd.reduced (10.0f, 0.0f);
+        g.setColour (colour.withAlpha (0.6f));
+        g.setFont (hw::uiFont (compact ? 9.5f : 10.5f, true, 0.14f));
+        g.drawText ("TRANSPOSE", inner, juce::Justification::centredLeft);
+        g.setColour (colour);
+        g.setFont (hw::uiFont (compact ? 17.0f : 20.0f, true));
+        g.drawText (t == 0 ? juce::String ("0") : StationProcessor::formatSemitones (t), inner, juce::Justification::centredRight);
+    }
 }
 
 void PatchBar::resized()
@@ -511,22 +535,15 @@ void PatchBar::resized()
 
     prev.setBounds (r.removeFromLeft (btn));
     r.removeFromLeft (gap);
-    auto right = r.removeFromRight (compact ? 0 : StationProcessor::numPads * (btn + 4) + 10);
-    right.removeFromLeft (10);
-    for (auto& pad : pads)
-    {
-        pad.setVisible (! compact);
-        pad.setBounds (right.removeFromLeft (btn + 4).withTrimmedRight (4));
-    }
 
-    // - [KEY +2] +
+    // - [TRANSPOSE +2] +
     up.setBounds (r.removeFromRight (btn));
-    transposeArea = r.removeFromRight (compact ? 76 : 120).reduced (3, 0);
+    transposeArea = r.removeFromRight (compact ? 110 : 170).reduced (3, 0);
     down.setBounds (r.removeFromRight (btn));
-    r.removeFromRight (compact ? 8 : 16);
+    r.removeFromRight (compact ? 10 : 24);
 
-    favOnly.setButtonText (compact ? starChar + " ONLY" : "FAVORITES ONLY");
-    favOnly.setBounds (r.removeFromRight (compact ? 70 : 150));
+    favOnly.setButtonText (compact ? "Favs only" : "Favorites only");
+    favOnly.setBounds (r.removeFromRight (compact ? 118 : 170));
     r.removeFromRight (gap);
     star.setBounds (r.removeFromRight (btn + 6));
     r.removeFromRight (gap);

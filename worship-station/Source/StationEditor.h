@@ -11,7 +11,8 @@ public:
     void drawComboBox (juce::Graphics&, int w, int h, bool down, int, int, int, int, juce::ComboBox&) override;
     void drawRotarySlider (juce::Graphics&, int x, int y, int w, int h, float pos, float start, float end, juce::Slider&) override;
     juce::Font getTextButtonFont (juce::TextButton&, int h) override { return juce::Font (juce::FontOptions (juce::jmin (15.0f, h * 0.42f), juce::Font::bold)); }
-    juce::Font getComboBoxFont (juce::ComboBox&) override { return juce::Font (juce::FontOptions (13.0f, juce::Font::bold)); }
+    juce::Font getComboBoxFont (juce::ComboBox& b) override { return juce::Font (juce::FontOptions (b.getHeight() > 34 ? 16.0f : 13.0f, juce::Font::bold)); }
+    void drawToggleButton (juce::Graphics&, juce::ToggleButton&, bool over, bool down) override;
 };
 
 // Controller setup: learn the pack selector wheel / buttons, choose switch or split routing.
@@ -70,9 +71,9 @@ private:
     void rebuildList (int pack);
 
     StationProcessor& proc;
-    juce::TextButton prev { "<" }, next { ">" }, star, favOnly { "FAVORITES ONLY" }, down { "-" }, up { "+" };
+    juce::TextButton prev { "<" }, next { ">" }, star, down { "-" }, up { "+" };
+    juce::ToggleButton favOnly { "Favorites only" };
     juce::ComboBox patches;
-    std::array<juce::TextButton, StationProcessor::numPads> pads;
     juce::Rectangle<int> transposeArea;
     juce::String status;
     int shownPack = -1, shownProgram = -1, shownVersion = -1, statusTicks = 0;
