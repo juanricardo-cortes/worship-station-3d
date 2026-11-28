@@ -262,6 +262,7 @@ void AnthemSynthEditor::setView (int view)
     stageView.setVisible (view == 0);
     easyPage.setVisible (view == 1);
     viewport.setVisible (view == 2);   // every control, section by section
+    resized();
 }
 
 void AnthemSynthEditor::buildStage()
@@ -312,6 +313,8 @@ void AnthemSynthEditor::buildStage()
     };
     hooks.rightClick = [this] (const juce::String& id) { midilearn::showMenu (proc.midiLearn, proc.apvts, id, *this); };
     stageView.setup (s, std::move (pedals), hooks, stage::Hero::synth);
+    stageView.setLive (std::make_unique<stage::ScopeLayer> ([this] (float* dest) { proc.copyScope (dest); }, AnthemSynthProcessor::scopeSize,
+                                                         colours::cyan, colours::violet));   // what the synth is playing, live
 }
 
 void AnthemSynthEditor::toggleLearn (const juce::String& paramId)
@@ -376,6 +379,8 @@ void AnthemSynthEditor::paint (juce::Graphics& g)
         hw::drawChassis (bg, r, juce::Colour (0xff1a1c21), true);
         bg.setGradientFill (juce::ColourGradient (colours::violet.withAlpha (0.05f), 0, 0, juce::Colours::transparentBlack, 0, 200, false));
         bg.fillRect (r.withHeight (200));
+        if (hosted)
+            return;   // the station's chassis carries on underneath; no frame or title of our own
         for (auto cheek : { r.withWidth (8.0f), r.withLeft (r.getRight() - 8.0f) })
         {
             bg.setGradientFill (juce::ColourGradient (juce::Colour (0xff30344a), cheek.getX(), 0, juce::Colour (0xff07080d), cheek.getRight(), 0, false));
@@ -554,14 +559,20 @@ void AnthemSynthEditor::resized()
 {
     auto area = hw::safeArea (*this); // keeps clear of the notch / home bar on a phone
     compact = hw::isCompact (area);
-    area.reduce (compact ? 10 : 14, compact ? 6 : 10);
+    hosted = hw::isHosted (*this);
+    if (! hosted)
+        area.reduce (compact ? 10 : 14, compact ? 6 : 10);
 
-    auto header = area.removeFromTop (compact ? 40 : 58);
+    // Inside Worship Station the station's header and patch bar replace this one.
+    auto header = area.removeFromTop (hosted ? 0 : compact ? 40 : 58);
+    for (auto* c : { (juce::Component*) &fullButton, (juce::Component*) &easyButton, (juce::Component*) &mixerButton,
+                     (juce::Component*) &presetBox, (juce::Component*) &prevButton, (juce::Component*) &nextButton })
+        c->setVisible (! hosted);
     auto buttonH = compact ? 30 : 36;
     titleArea = header.removeFromLeft (compact ? 205 : 300);
 
     // scope on the right (shrinks, then goes, as the screen narrows)
-    auto scopeW = compact ? (header.getWidth() > 600 ? 120 : 0) : 300;
+    auto scopeW = hosted ? 0 : compact ? (header.getWidth() > 600 ? 120 : 0) : 300;
     scopeArea = header.removeFromRight (scopeW).reduced (0, compact ? 2 : 4);
     if (scopeW > 0)
         header.removeFromRight (12);
@@ -572,8 +583,8 @@ void AnthemSynthEditor::resized()
     easyButton.setBounds (views.removeFromRight (third).withSizeKeepingCentre (third - 4, buttonH));
     fullButton.setBounds (views.withSizeKeepingCentre (third - 4, buttonH));
 
-    tempoLabel.setVisible (! compact);
-    if (! compact)
+    tempoLabel.setVisible (! compact && ! hosted);
+    if (tempoLabel.isVisible())
         tempoLabel.setBounds (header.removeFromRight (130).reduced (0, 14));
 
     auto presetW = juce::jmin (compact ? 300 : 400, header.getWidth() - 2 * (buttonH + 14));
@@ -581,19 +592,17 @@ void AnthemSynthEditor::resized()
     prevButton.setBounds (presetRow.removeFromLeft (buttonH));
     nextButton.setBounds (presetRow.removeFromRight (buttonH));
     presetBox.setBounds (presetRow.reduced (6, 0));
-    // Inside Worship Station its patch bar is the one patch selector.
-    auto hosted = findParentComponentOfClass<juce::AudioProcessorEditor>() != nullptr;
-    for (auto* c : { (juce::Component*) &presetBox, (juce::Component*) &prevButton, (juce::Component*) &nextButton })
-        c->setVisible (! hosted);
-    area.removeFromTop (compact ? 6 : 8);
+    if (! hosted)
+        area.removeFromTop (compact ? 6 : 8);
 
-    // On a short screen the MIDI keyboard is the input, so drop the on-screen one.
-    keyboard.setVisible (area.getHeight() >= 440);
+    // On a short screen the MIDI keyboard is the input, so drop the on-screen one. STAGE has none.
+    keyboard.setVisible (getView() != 0 && area.getHeight() >= 440);
     if (keyboard.isVisible())
     {
         keyboard.setBounds (area.removeFromBottom (110));
         keyboard.setKeyWidth ((float) keyboard.getWidth() / 36.0f);   // C2..C7 = 36 white keys, fills the width
-        area.removeFromBottom (10);
+        if (! hosted)
+            area.removeFromBottom (10);
     }
 
     easyPage.setBounds (area);

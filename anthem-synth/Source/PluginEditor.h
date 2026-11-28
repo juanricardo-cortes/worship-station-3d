@@ -15,7 +15,7 @@ public:
     juce::Label* createSliderTextBox (juce::Slider&) override;
 };
 
-class AnthemSynthEditor : public juce::AudioProcessorEditor, private juce::Timer
+class AnthemSynthEditor : public juce::AudioProcessorEditor, public hw::HostedViews, private juce::Timer
 {
 public:
     explicit AnthemSynthEditor (AnthemSynthProcessor&);
@@ -24,6 +24,8 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     void parentHierarchyChanged() override { resized(); }   // hosted in Worship Station or not
+    int getView() const override { return proc.mixerView ? 2 : proc.easyView ? 1 : 0; }
+    void setView (int view) override;
 
 private:
     struct Control
@@ -55,7 +57,6 @@ private:
     void layoutEasy();
     void paintFullPage (juce::Graphics&);
     void paintEasyPage (juce::Graphics&);
-    void setView (int view);   // 0 = STAGE, 1 = EASY, 2 = MIXER
     void buildStage();
     void stepPreset (int delta);
     void toggleLearn (const juce::String& paramId);
@@ -67,7 +68,7 @@ private:
     std::vector<std::vector<Section*>> wideRows, compactRows;
     hw::Page fullPage, easyPage;
     juce::Viewport viewport;   // scrolls the full page on small screens
-    bool compact = false;
+    bool compact = false, hosted = false;
 
     juce::ComboBox presetBox;
     juce::TextButton prevButton { "<" }, nextButton { ">" }, easyButton { "EASY" }, fullButton { "STAGE" }, mixerButton { "MIXER" };

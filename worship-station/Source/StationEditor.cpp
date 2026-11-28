@@ -445,6 +445,16 @@ PatchBar::PatchBar (StationProcessor& p) : proc (p)
     for (juce::Component* c : { (juce::Component*) &prev, (juce::Component*) &patches, (juce::Component*) &next, (juce::Component*) &star,
                                 (juce::Component*) &favOnly, (juce::Component*) &down, (juce::Component*) &up })
         addAndMakeVisible (c);
+
+    static const char* viewTips[] = { "The instrument on stage and its pedalboard", "The big faders", "Every control, section by section" };
+    for (int i = 0; i < 3; ++i)
+    {
+        auto& tab = viewTabs[(size_t) i];
+        tab.setClickingTogglesState (false);
+        tab.setTooltip (viewTips[i]);
+        tab.onClick = [this, i] { if (auto* v = currentViews ? currentViews() : nullptr) { v->setView (i); refresh(); } };
+        addAndMakeVisible (tab);
+    }
 }
 
 void PatchBar::rebuildList (int pack)
@@ -482,6 +492,14 @@ void PatchBar::refresh()
             patches.setText (proc.getPack (pack).getProgramName (program), juce::dontSendNotification);
     }
     star.setToggleState (proc.isFavorite (pack, program), juce::dontSendNotification);
+    auto* views = currentViews ? currentViews() : nullptr;
+    for (int i = 0; i < 3; ++i)
+    {
+        auto& tab = viewTabs[(size_t) i];
+        tab.setVisible (views != nullptr);
+        tab.setColour (juce::TextButton::buttonOnColourId, colours::pack[pack]);
+        tab.setToggleState (views != nullptr && views->getView() == i, juce::dontSendNotification);
+    }
     favOnly.setToggleState (proc.getFavoritesOnly(), juce::dontSendNotification);
 
     auto saved = proc.takePadSavedEvent();
@@ -542,8 +560,14 @@ void PatchBar::resized()
     down.setBounds (r.removeFromRight (btn));
     r.removeFromRight (compact ? 10 : 24);
 
-    favOnly.setButtonText (compact ? "Favs only" : "Favorites only");
-    favOnly.setBounds (r.removeFromRight (compact ? 118 : 170));
+    // STAGE | EASY | MIXER for the shown pack
+    auto tabW = compact ? 54 : 74;
+    for (int i = 2; i >= 0; --i)
+        viewTabs[(size_t) i].setBounds (r.removeFromRight (tabW).reduced (1, 0));
+    r.removeFromRight (compact ? 10 : 24);
+
+    favOnly.setButtonText (compact ? "Favs" : "Favorites only");
+    favOnly.setBounds (r.removeFromRight (compact ? 100 : 150));
     r.removeFromRight (gap);
     star.setBounds (r.removeFromRight (btn + 6));
     r.removeFromRight (gap);
@@ -578,6 +602,7 @@ StationEditor::StationEditor (StationProcessor& p) : AudioProcessorEditor (p), p
     }
     setupButton.onClick = [this] { setup.setVisible (true); setup.toFront (true); };
     addAndMakeVisible (setupButton);
+    patchBar.currentViews = [this] { return dynamic_cast<hw::HostedViews*> (packEditor.get()); };
     addAndMakeVisible (patchBar);
 
     setup.onClose = [this] { setup.setVisible (false); };
@@ -620,20 +645,10 @@ void StationEditor::layoutPackEditor()
 {
     if (packEditor == nullptr || body.isEmpty())
         return;
-    if (compact)
-    {
-        // A phone: the pack uses its own compact layout at real size (no scaling).
-        packEditor->setTransform ({});
-        packEditor->setBounds (body);
-        return;
-    }
-    // Each pack keeps its own layout; it's scaled to fit the window.
-    auto w = (float) packEditor->getWidth(), h = (float) packEditor->getHeight();
-    auto scale = juce::jmin ((float) body.getWidth() / w, (float) body.getHeight() / h, 1.3f);
-    auto x = (float) body.getX() + ((float) body.getWidth() - w * scale) * 0.5f;
-    auto y = (float) body.getY() + ((float) body.getHeight() - h * scale) * 0.5f;
-    packEditor->setTopLeftPosition (0, 0);
-    packEditor->setTransform (juce::AffineTransform::scale (scale).translated (x, y));
+    // The pack is part of the station, not a window inside it: it fills the body at real size, edge to edge,
+    // with the station's header and patch bar standing in for its own title bar.
+    packEditor->setTransform ({});
+    packEditor->setBounds (body);
 }
 
 void StationEditor::timerCallback()

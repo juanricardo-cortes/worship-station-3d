@@ -32,7 +32,7 @@ struct LearnSlider : public juce::Slider
     bool rightClicked = false;
 };
 
-class WorshipKeysEditor : public juce::AudioProcessorEditor, private juce::Timer
+class WorshipKeysEditor : public juce::AudioProcessorEditor, public hw::HostedViews, private juce::Timer
 {
 public:
     explicit WorshipKeysEditor (WorshipKeysProcessor&);
@@ -41,6 +41,8 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     void parentHierarchyChanged() override { resized(); }   // hosted in Worship Station or not
+    int getView() const override { return proc.mixerView ? 2 : proc.easyView ? 1 : 0; }
+    void setView (int view) override;
 
 private:
     struct Control
@@ -77,7 +79,6 @@ private:
     Control* addChoice (const juce::String& id, const juce::String& label, const juce::StringArray& items, int firstItemId);
     void showMidiMenu (const juce::String& paramId);
     void toggleLearn (const juce::String& paramId);
-    void setView (int view);   // 0 = STAGE, 1 = EASY, 2 = MIXER
     void buildStage();
     void stepPreset (int delta);
     void layoutRow (std::vector<Section*> row, juce::Rectangle<int> area);
@@ -92,7 +93,7 @@ private:
     Panel panel, easyPanel;
     juce::Viewport viewport;
     juce::Rectangle<int> titleArea;
-    bool compact = false;
+    bool compact = false, hosted = false;
 
     juce::ComboBox presetBox;
     juce::TextButton prevButton { "<" }, nextButton { ">" }, easyButton { "EASY" }, fullButton { "STAGE" }, mixerButton { "MIXER" };

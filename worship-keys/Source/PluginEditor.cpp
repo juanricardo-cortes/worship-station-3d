@@ -287,6 +287,7 @@ void WorshipKeysEditor::setView (int view)
     stageView.setVisible (view == 0);
     easyPanel.setVisible (view == 1);
     viewport.setVisible (view == 2);   // every control, section by section
+    resized();
 }
 
 void WorshipKeysEditor::buildStage()
@@ -338,6 +339,7 @@ void WorshipKeysEditor::buildStage()
     };
     hooks.rightClick = [this] (const juce::String& id) { showMidiMenu (id); };
     stageView.setup (s, std::move (pedals), hooks, stage::Hero::piano);
+    stageView.setLive (std::make_unique<stage::PianoLayer> (proc.keyboardState));   // the keys move as you play
 }
 
 void WorshipKeysEditor::stepPreset (int delta)
@@ -392,9 +394,11 @@ void WorshipKeysEditor::timerCallback()
 
 void WorshipKeysEditor::paint (juce::Graphics& g)
 {
-    background.draw (g, getLocalBounds(), [] (juce::Graphics& bg, juce::Rectangle<float> r)
+    background.draw (g, getLocalBounds(), [this] (juce::Graphics& bg, juce::Rectangle<float> r)
     {
         hw::drawChassis (bg, r, colours::body);
+        if (hosted)
+            return;   // the station's chassis carries on underneath; no frame of our own
         // dark end cheeks, like a stage piano's side panels
         for (auto cheek : { r.withWidth (8.0f), r.withLeft (r.getRight() - 8.0f) })
         {
@@ -411,6 +415,8 @@ void WorshipKeysEditor::paint (juce::Graphics& g)
         g.setColour (colours::text);
         g.drawText ("WORSHIP KEYS", r, juce::Justification::centredLeft);
     };
+    if (hosted)
+        return;
     if (compact)
     {
         drawTitle (titleArea.toFloat(), 16.0f);
@@ -515,9 +521,15 @@ void WorshipKeysEditor::resized()
 {
     auto area = hw::safeArea (*this); // keeps clear of the notch / home bar on a phone
     compact = hw::isCompact (area);
-    area.reduce (compact ? 8 : 14, compact ? 6 : 10);
+    hosted = hw::isHosted (*this);
+    if (! hosted)
+        area.reduce (compact ? 8 : 14, compact ? 6 : 10);
 
-    auto header = area.removeFromTop (compact ? 40 : 48);
+    // Inside Worship Station the station's header and patch bar replace this one.
+    auto header = area.removeFromTop (hosted ? 0 : compact ? 40 : 48);
+    for (auto* c : { (juce::Component*) &fullButton, (juce::Component*) &easyButton, (juce::Component*) &mixerButton,
+                     (juce::Component*) &presetBox, (juce::Component*) &prevButton, (juce::Component*) &nextButton })
+        c->setVisible (! hosted);
     auto buttonH = compact ? 28 : 30;
     titleArea = header.removeFromLeft (compact ? 176 : 260);
 
@@ -527,7 +539,7 @@ void WorshipKeysEditor::resized()
     easyButton.setBounds (views.removeFromRight (third).withSizeKeepingCentre (third - 4, buttonH));
     fullButton.setBounds (views.withSizeKeepingCentre (third - 4, buttonH));
 
-    statusLabel.setVisible (header.getWidth() > 600);
+    statusLabel.setVisible (! hosted && header.getWidth() > 600);
     if (statusLabel.isVisible())
         statusLabel.setBounds (header.removeFromRight (compact ? 180 : 240));
 
@@ -536,20 +548,18 @@ void WorshipKeysEditor::resized()
     prevButton.setBounds (presetRow.removeFromLeft (buttonH));
     nextButton.setBounds (presetRow.removeFromRight (buttonH));
     presetBox.setBounds (presetRow.reduced (6, 0));
-    // Inside Worship Station its patch bar is the one patch selector.
-    auto hosted = findParentComponentOfClass<juce::AudioProcessorEditor>() != nullptr;
-    for (auto* c : { (juce::Component*) &presetBox, (juce::Component*) &prevButton, (juce::Component*) &nextButton })
-        c->setVisible (! hosted);
 
-    // On a short screen the MIDI keyboard is the input, so drop the on-screen one.
-    keyboard.setVisible (area.getHeight() >= 440);
+    // On a short screen the MIDI keyboard is the input, so drop the on-screen one. STAGE has none: the piano on
+    // stage plays instead.
+    keyboard.setVisible (getView() != 0 && area.getHeight() >= 440);
     if (keyboard.isVisible())
     {
         auto kb = area.removeFromBottom (80);
         keyboard.setKeyWidth ((float) kb.getWidth() / 36.0f); // 36 white keys in C2..C7
         keyboard.setBounds (kb);
         keyboard.setLowestVisibleKey (36);
-        area.removeFromBottom (10);
+        if (! hosted)
+            area.removeFromBottom (10);
     }
 
     easyPanel.setBounds (area);
@@ -571,5 +581,6 @@ void WorshipKeysEditor::resized()
         layoutRow (row, panelArea.removeFromTop (rowH));
         panelArea.removeFromTop (gap);
     }
+    background.invalidate();
     repaint();
 }

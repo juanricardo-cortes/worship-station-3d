@@ -64,6 +64,7 @@ class PatchBar : public juce::Component
 public:
     explicit PatchBar (StationProcessor&);
     void refresh();
+    std::function<hw::HostedViews*()> currentViews;   // the shown pack's STAGE / EASY / MIXER switch
     void paint (juce::Graphics&) override;
     void resized() override;
 
@@ -72,6 +73,7 @@ private:
 
     StationProcessor& proc;
     juce::TextButton prev { "<" }, next { ">" }, star, down { "-" }, up { "+" };
+    std::array<juce::TextButton, 3> viewTabs { juce::TextButton { "STAGE" }, juce::TextButton { "EASY" }, juce::TextButton { "MIXER" } };
     juce::ToggleButton favOnly { "Favorites only" };
     juce::ComboBox patches;
     juce::Rectangle<int> transposeArea;

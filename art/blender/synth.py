@@ -82,3 +82,24 @@ spot_light("pool", (0.56, 0.1, 3.5), (0.56, 0.2, 0.0), 500, 32, 0.9, (0.85, 0.9,
 
 camera((1.62, -1.30, 0.80), (0.56, 0.20, 0.05), lens=40, shift_y=0.0)
 render(scene, out)
+
+# The STAGE backdrop: the same stage without the synth, with haze and coloured beams. The code draws the synth's
+# live waveform in the middle of it.  -> hero_synth_stage.png
+for o in list(scene.objects):
+    if o.type in ("MESH", "CURVE") and o.name != "floor":
+        bpy.data.objects.remove(o, do_unlink=True)
+haze = box("haze", -6, 7, -4, 8, 0.0, 5.0)
+hm = bpy.data.materials.new("haze"); hm.use_nodes = True
+nt = hm.node_tree; nt.nodes.remove(nt.nodes["Principled BSDF"])
+vol = nt.nodes.new("ShaderNodeVolumePrincipled"); vol.inputs["Density"].default_value = 0.06
+nt.links.new(vol.outputs[0], nt.nodes["Material Output"].inputs["Volume"])
+assign(haze, hm)
+for o in scene.objects:
+    if o.type == "LIGHT":
+        o.visible_volume_scatter = False     # only the beams light the haze
+        o.visible_camera = False
+        o.visible_glossy = o.data.type == "SPOT"   # no softbox squares mirrored in the floor
+for x, colour in ((-0.8, (0.55, 0.35, 1.0)), (0.2, (0.2, 0.8, 1.0)), (1.2, (0.55, 0.35, 1.0)), (2.1, (0.2, 0.8, 1.0))):
+    spot_light("beam", (x, 2.6, 2.8), (0.56 + (x - 0.56) * 0.3, 0.1, 0.0), 700, 10, 0.35, colour, 0.02)
+scene.cycles.volume_bounces = 1
+render(scene, out.replace(".png", "_stage.png"))

@@ -677,4 +677,15 @@ inline juce::Rectangle<int> safeArea (juce::Component& editor)
 
 // Small screens (phones in landscape) get compact, scrolling layouts.
 inline bool isCompact (juce::Rectangle<int> area) { return area.getWidth() < 1000 || area.getHeight() < 560; }
+
+// A pack editor shown inside Worship Station drops its own title bar and frame: the station's header and patch bar
+// carry the name, the patch and the STAGE / EASY / MIXER tabs, and the pack fills the body edge to edge.
+struct HostedViews
+{
+    virtual ~HostedViews() = default;
+    virtual int getView() const = 0;
+    virtual void setView (int view) = 0;   // 0 = STAGE, 1 = EASY, 2 = MIXER
+};
+
+inline bool isHosted (juce::Component& editor) { return editor.findParentComponentOfClass<juce::AudioProcessorEditor>() != nullptr; }
 } // namespace hw

@@ -39,6 +39,7 @@ public:
     bool samplesReady() const { return sharedBank->get() != nullptr; }
     int getActiveVoices() const { return activeVoices.load(); }
     float takeOutputPeak() { return outPeak.exchange (0.0f); }
+    float takeBusPeak (int bus) { return busPeak[(size_t) bus].exchange (0.0f); }   // per section, for the STAGE view
 
     juce::AudioProcessorValueTreeState apvts;
     midilearn::Map midiLearn { apvts, "PraiseOrchestra" }; // faders <-> controller CCs, shared by every project
@@ -65,6 +66,7 @@ private:
     float bend = 1.0f, modWheel = 0.0f, expression = 1.0f, lastSwell = 1.0f;
     std::atomic<int> activeVoices { 0 };
     std::atomic<float> outPeak { 0.0f };
+    std::array<std::atomic<float>, numBuses> busPeak {};
     int currentProgram = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (OrchestraProcessor)

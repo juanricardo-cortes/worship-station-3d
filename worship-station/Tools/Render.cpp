@@ -205,6 +205,42 @@ int main (int argc, char** argv)
         st.selectPack (0);
     }
 
+    // The live STAGE views: play a chord into each pack and snapshot its stage while it sounds (the piano's keys down,
+    // the synth's waveform, the orchestra sections playing).
+    if (argc >= 3 && juce::String (argv[1]) == "--live")
+    {
+        juce::File dir (argv[2]);
+        dir.createDirectory();
+        std::unique_ptr<juce::AudioProcessorEditor> ed (st.createEditor());
+        juce::AudioBuffer<float> buf (2, block);
+        for (int p = 0; p < StationProcessor::numPacks; ++p)
+        {
+            st.selectPack (p);
+            for (int i = 0; i < 5; ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (40);
+            for (int b = 0; b < 40; ++b)   // ~0.43 s of audio, the UI ticking along with it
+            {
+                juce::MidiBuffer midi;
+                if (b == 0)
+                    for (auto n : { 36, 48, 60, 64, 67, 70, 72 })
+                        midi.addEvent (juce::MidiMessage::noteOn (1, n, (juce::uint8) 127), 0);
+                buf.clear();
+                st.processBlock (buf, midi);
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (12);
+            }
+            auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+            juce::FileOutputStream os (dir.getChildFile ("live_" + StationProcessor::packNames[p].toLowerCase() + ".png"));
+            os.setPosition (0); os.truncate();
+            juce::PNGImageFormat().writeImageToStream (img, os);
+            juce::MidiBuffer off;
+            for (auto n : { 36, 48, 60, 64, 67, 70, 72 })
+                off.addEvent (juce::MidiMessage::noteOff (1, n), 0);
+            for (int b = 0; b < 200; ++b) { buf.clear(); st.processBlock (buf, b == 0 ? off : juce::MidiBuffer()); }
+        }
+        std::cout << "Live snapshots -> " << dir.getFullPathName() << "\n";
+        ed.reset();
+        st.selectPack (0);
+    }
+
     // Phone layouts: each pack editor at iPhone 15 Pro Max / 17 Pro Max landscape sizes (points), with Dynamic Island + home bar insets.
     if (argc >= 3 && juce::String (argv[1]) == "--phone")
     {

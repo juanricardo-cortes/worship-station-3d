@@ -2,11 +2,19 @@
 warm spotlights through a little haze (the hero image of the Orchestra pack).
 
     blender -b -P art/blender/orchestra.py -- art/out/hero_orchestra.png [preview]
+
+The instruments are on stage and play themselves: after the hero image (everything at rest), each section is lit by
+its own spot and rendered through a few frames of playing, cropped to the section: hero_orchestra_<section>_<n>.png,
+plus hero_orchestra_sections.txt (per section: crop rectangle as image fractions, frame count, loop / strike).
+The code fades a section's frames in while that section is sounding.
 """
 import math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy
+from bpy_extras.object_utils import world_to_camera_view
+from mathutils import Vector, Matrix
 from common import *
+from orch_instruments import *
 
 out, preview = args()
 scene = reset()
@@ -137,9 +145,178 @@ nt.links.new(vol.outputs[0], nt.nodes["Material Output"].inputs["Volume"])
 assign(haze, hm)
 
 for x, y in [(-2.4, 1.6), (0.0, 2.2), (2.4, 1.6), (0.0, 4.4), (-1.3, 0.6), (1.3, 0.6)]:
-    spot_light("spot", (x * 0.8, y - 1.5, 7.5), (x, y, 0.0), 5500, 26, 0.7, (1.0, 0.82, 0.6), 0.3)
+    spot_light("spot", (x * 0.8, y - 1.5, 7.5), (x, y, 0.0), 3800, 26, 0.7, (1.0, 0.82, 0.6), 0.3)
 area_light("front", (0.0, -7.0, 4.0), (0.0, 1.5, 0.8), 4.0, 300, (1.0, 0.9, 0.8))
 area_light("back", (0.0, 7.0, 5.0), (0.0, 2.0, 0.5), 6.0, 200, (0.6, 0.7, 1.0))
 
-camera((0.0, -7.6, 3.1), (0.0, 1.6, 0.6), lens=34, shift_y=0.0)
+import orch_instruments
+orch_instruments.init()
+from orch_instruments import *
+
+# --- the instruments ------------------------------------------------------------------------------------------------
+def seat(row, i):
+    r, n = [(2.0, 7), (3.0, 10), (4.0, 13)][row]
+    span = math.radians(120 - row * 10)
+    a = -span / 2 + span * i / (n - 1)
+    return r, a
+
+
+def in_front(row, i, d):
+    r, a = seat(row, i)
+    return (r - d) * math.sin(a), (r - d) * math.cos(a) - 0.6, -a
+
+
+sections = {}   # name -> dict(objs=[roots], pose=fn(frame or None for rest), kind)
+F = 6
+
+# strings: violins resting on the front-left seats, cellos on the right with their bows
+for row, i in [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2), (1, 3)]:
+    r, a = seat(row, i)
+    violin_on_seat(r * math.sin(a), r * math.cos(a) - 0.6, -a)
+cellos = []
+for row, i in [(0, 4), (0, 5), (0, 6), (1, 6), (1, 7), (1, 8), (1, 9)]:
+    x, y, f = in_front(row, i, 0.32)
+    cellos.append(bowed(x, y, f, 1.0, lean=16.0))
+
+
+def pose_bows(players, frame, amp):
+    for k, (g, bow, rest) in enumerate(players):
+        d = amp * math.sin(2 * math.pi * frame / F + k * 1.7) if frame is not None else 0.0
+        bow.matrix_basis = rest @ Matrix.Translation((d, 0, 0))
+
+
+sections["strings"] = dict(objs=[c[0] for c in cellos], pose=lambda f: pose_bows(cellos, f, 0.17), kind="loop")
+
+# low end: three double basses standing at the back right
+basses = []
+for i in (10, 11, 12):
+    x, y, f = in_front(2, i, 0.45)
+    basses.append(bowed(x, y, f, 1.45, lean=10.0, body=BASSWOOD))
+sections["low"] = dict(objs=[b[0] for b in basses], pose=lambda f: pose_bows(basses, f, 0.15), kind="loop")
+
+# brass: trumpets back centre-left, trombones back centre-right, held up as if played
+brass = []
+for i in (4, 5, 6):
+    x, y, f = in_front(2, i, 0.35)
+    brass.append(("tpt", trumpet(x, y, 1.42, f), None))
+for i in (7, 8, 9):
+    x, y, f = in_front(2, i, 0.3)
+    g, slide = trombone(x, y, 1.45, f)
+    brass.append(("tbn", g, slide))
+bpy.context.view_layer.update()
+brass_rest = [b[1].matrix_basis.copy() for b in brass]
+
+
+def pose_brass(frame):
+    for k, (kind, g, slide) in enumerate(brass):
+        rest = brass_rest[k]
+        if frame is None:
+            g.matrix_basis = rest
+            if slide: slide.matrix_basis = Matrix.Identity(4)
+            continue
+        ph = 2 * math.pi * frame / F + k * 1.3
+        g.matrix_basis = Matrix.Translation((0, 0, 0.012 * math.sin(ph))) @ rest @ Matrix.Rotation(math.radians(2.5 * math.sin(ph)), 4, "Y")
+        if slide: slide.matrix_basis = Matrix.Translation((0.17 * (1 + math.sin(ph)), 0, 0))
+
+
+sections["brass"] = dict(objs=[b[1] for b in brass], pose=pose_brass, kind="loop")
+
+# timpani: a pair of mallets over the two middle drums
+HEAD_Z = 0.35 + 0.845
+mallets = []
+for tx, side in ((-0.35, 1), (0.55, -1)):
+    mallets.append((mallet(), Vector((tx + side * 0.08, 4.45 - 0.05, HEAD_Z))))
+STRIKE = [0.26, 0.12, 0.0, 0.07, 0.16, 0.26]
+
+
+def pose_mallets(frame):
+    for k, (m, at) in enumerate(mallets):
+        lift = 0.26 if frame is None else STRIKE[(frame + k * 3) % F]
+        d = Vector((0.0, -0.8, -0.45)).normalized()
+        ball = at + Vector((0, 0, 0.022 + lift))
+        rot = Vector((1, 0, 0)).rotation_difference(d).to_matrix().to_4x4()
+        m.matrix_basis = Matrix.Translation(ball - d * 0.36) @ rot
+
+
+sections["timpani"] = dict(objs=[m for m, _ in mallets], pose=pose_mallets, kind="strike")
+
+# hits: a suspended cymbal and a concert bass drum with its mallet, on the riser ends
+cym = cymbal_on_stand(1.95, 4.2, 0.35)
+cym_rest = cym.matrix_basis.copy()
+drum_c = bass_drum(-1.9, 4.25, 0.35)
+beater = mallet(FELT, 0.42, 0.035)
+normal = Matrix.Rotation(math.radians(25), 3, "Z") @ Vector((1, 0, 0))
+WOBBLE = [9.0, -7.0, 5.0, -3.5, 2.0, -1.0]
+BEAT = [0.0, 0.06, 0.14, 0.2, 0.24, 0.26]
+
+
+def pose_hits(frame):
+    cym.matrix_basis = cym_rest @ Matrix.Rotation(math.radians(0.0 if frame is None else WOBBLE[frame]), 4, "X")
+    gap = 0.26 if frame is None else BEAT[frame]
+    ball = drum_c + normal * (0.27 + gap) + Vector((0, 0, 0.05))
+    d = (-normal + Vector((0, 0, -0.35))).normalized()
+    rot = Vector((1, 0, 0)).rotation_difference(d).to_matrix().to_4x4()
+    beater.matrix_basis = Matrix.Translation(ball - d * 0.42) @ rot
+
+
+sections["hits"] = dict(objs=[cym, beater], pose=pose_hits, kind="strike")
+for sec in sections.values():
+    sec["pose"](None)
+
+cam = camera((0.0, -7.6, 3.1), (0.0, 1.6, 0.6), lens=34, shift_y=0.0)
+bpy.context.view_layer.update()
+
+
+def meshes(roots):
+    seen = []
+    for r_ in roots:
+        for o in [r_] + list(r_.children_recursive):
+            if o.type in ("MESH", "CURVE") and o not in seen:
+                seen.append(o)
+    return seen
+
+
+# one spot per section, off for the hero image
+for name, sec in sections.items():
+    bpy.context.view_layer.update()
+    pts = [o.matrix_world @ Vector(c) for o in meshes(sec["objs"]) for c in o.bound_box]
+    centre = sum(pts, Vector()) / len(pts)
+    spread = max((p_ - centre).length for p_ in pts)
+    l_ = spot_light("sec_" + name, (centre.x * 0.7, centre.y - 2.5, 6.5), (centre.x, centre.y, centre.z * 0.5), 15000,
+                    min(40.0, max(14.0, math.degrees(math.atan(spread * 1.3 / 7.0)) * 2.0)), 0.6, (1.0, 0.86, 0.66), 0.25)
+    l_.visible_volume_scatter = False
+    l_.hide_render = True
+    sec["light"] = l_
+
 render(scene, out)
+
+W_, H_ = scene.render.resolution_x * scene.render.resolution_percentage // 100, scene.render.resolution_y * scene.render.resolution_percentage // 100
+meta = []
+for name, sec in sections.items():
+    # crop: everything the section's instruments cover over all frames, plus a margin for their light
+    xs, ys = [], []
+    for f in range(F):
+        sec["pose"](f)
+        bpy.context.view_layer.update()
+        for o in meshes(sec["objs"]):
+            for c in o.bound_box:
+                v = world_to_camera_view(scene, cam, o.matrix_world @ Vector(c))
+                xs.append(v.x); ys.append(1.0 - v.y)
+    m_ = 0.045
+    l0 = max(0.0, math.floor((min(xs) - m_) * W_) / W_); r0 = min(1.0, math.ceil((max(xs) + m_) * W_) / W_)
+    t0 = max(0.0, math.floor((min(ys) - m_ * 2.4) * H_) / H_); b0 = min(1.0, math.ceil((max(ys) + m_ * 2.4) * H_) / H_)
+    scene.render.use_border = True
+    scene.render.use_crop_to_border = True
+    scene.render.border_min_x, scene.render.border_max_x = l0, r0
+    scene.render.border_min_y, scene.render.border_max_y = 1.0 - b0, 1.0 - t0
+    sec["light"].hide_render = False
+    for f in range(F):
+        sec["pose"](f)
+        render(scene, out.replace(".png", "_" + name + "_" + str(f) + ".png"))
+    sec["light"].hide_render = True
+    sec["pose"](None)
+    meta.append(" ".join([name, f"{l0:.6f}", f"{t0:.6f}", f"{r0:.6f}", f"{b0:.6f}", str(F), sec["kind"]]))
+scene.render.use_border = False
+with open(out.replace(".png", "_sections.txt"), "w") as fh:
+    fh.write("\n".join(meta) + "\n")
+

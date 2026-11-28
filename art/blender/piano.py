@@ -1,11 +1,17 @@
 """Concert grand piano on a dark stage (the hero image of the Keys pack).
 
     blender -b -P art/blender/piano.py -- art/out/hero_piano.png [preview]
+
+Also renders the same shot with every white key pressed (hero_piano_wdown.png) and every black key pressed
+(hero_piano_bdown.png), dampers lifted for the pressed keys, and writes hero_piano_keys.txt: per key (A0..C8) the
+outline of the key and of its damper in the image (convex hulls of the up and down positions, as image fractions).
+The code swaps in a pressed key's pixels when that note plays.
 """
 import math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy
-from mathutils import Vector
+from bpy_extras.object_utils import world_to_camera_view
+from mathutils import Vector, Matrix
 from common import *
 
 out, preview = args()
@@ -91,10 +97,6 @@ while x < 1.38:
 for c, m in [(bass_strings, copper), (treble_strings, steel)]:
     o = link(bpy.data.objects.new(c.name, c)); assign(o, m)
 
-# dampers over the strings, red felt strip at the front
-for i in range(70):
-    xx = 0.12 + i * 0.0168
-    box(f"damper{i}", xx, xx + 0.011, 0.31, 0.37, Z0 + 0.18, Z0 + 0.23, felt, bevel=0.002)
 box("feltstrip", 0.06, W - 0.06, 0.37, 0.39, Z0 + 0.15, Z0 + 0.18, redfelt)
 box("action", 0.04, W - 0.04, 0.05, 0.31, Z0 + 0.0, Z0 + 0.20, lacquer_in)
 
@@ -118,12 +120,19 @@ box("fallboard", 0.065, W - 0.065, -0.005, 0.05, Z0 + 0.10, Z0 + 0.19, lacquer, 
 box("namerail", 0.065, W - 0.065, -0.012, 0.0, Z0 + 0.075, Z0 + 0.102, lacquer, bevel=0.002)
 keyw = (W - 0.13) / 52.0
 names = ["A", "B", "C", "D", "E", "F", "G"]
+keys = []      # (object, is_black, centre x) in note order A0..C8
 for i in range(52):
     x0 = 0.065 + i * keyw
-    box(f"w{i}", x0 + 0.0006, x0 + keyw - 0.0006, -0.155, 0.0, Z0 + 0.075, Z0 + 0.098, ivory, bevel=0.0015)
+    keys.append((box(f"w{i}", x0 + 0.0006, x0 + keyw - 0.0006, -0.155, 0.0, Z0 + 0.075, Z0 + 0.098, ivory, bevel=0.0015), False, x0 + keyw / 2))
     if names[i % 7] in "ACDFG" and i < 51:
         cx = x0 + keyw
-        box(f"b{i}", cx - 0.0068, cx + 0.0068, -0.06, 0.0, Z0 + 0.098, Z0 + 0.111, ebony, bevel=0.0012)
+        keys.append((box(f"b{i}", cx - 0.0068, cx + 0.0068, -0.06, 0.0, Z0 + 0.098, Z0 + 0.111, ebony, bevel=0.0012), True, cx))
+assert len(keys) == 88
+# dampers over the strings, one per key up to F6 (the top treble has none, like a real grand)
+dampers = {}
+for k, (_, _, kx) in enumerate(keys[:70]):
+    xx = 0.12 + (kx - 0.065) / (W - 0.13) * (1.28 - 0.12)
+    dampers[k] = box(f"damper{k}", xx - 0.0055, xx + 0.0055, 0.31, 0.37, Z0 + 0.18, Z0 + 0.23, felt, bevel=0.002)
 
 # music desk
 desk = box("desk", 0.42, 1.06, -0.012, 0.012, 0.0, 0.26, lacquer, bevel=0.004)
@@ -151,5 +160,74 @@ area_light("rim", (0.4, 3.8, 2.6), (0.75, 1.0, 0.9), 3.0, 700, (0.75, 0.82, 1.0)
 area_light("strip", (3.4, 1.6, 1.4), (0.75, 1.0, 0.9), 0.4, 150, (1.0, 1.0, 1.0), size_y=2.4)
 spot_light("pool", (0.9, 0.6, 5.0), (0.8, 0.9, 0.0), 2600, 34, 0.9, (1.0, 0.95, 0.88), 0.6)
 
-camera((5.0, -3.3, 2.5), (0.95, 0.85, 0.92), lens=38, shift_x=-0.10, shift_y=-0.03)
+cam = camera((5.0, -3.3, 2.5), (0.95, 0.85, 0.92), lens=38, shift_x=-0.10, shift_y=-0.03)
+bpy.context.view_layer.update()
+
+# pressed: the key pivots well behind the fallboard, its front dropping ~15 mm; its damper lifts 22 mm
+PIVOT = Vector((0.0, 0.32, Z0 + 0.075))
+press = Matrix.Translation(PIVOT) @ Matrix.Rotation(math.atan(0.015 / 0.475), 4, "X") @ Matrix.Translation(-PIVOT)
+lift = Matrix.Translation((0.0, 0.0, 0.022))
+rest = {o.name: o.matrix_world.copy() for o, _, _ in keys}
+rest.update({d.name: d.matrix_world.copy() for d in dampers.values()})
+
+
+def corners(o):
+    return [o.matrix_world @ Vector(c) for c in o.bound_box]
+
+
+def hull(points):
+    pts = sorted(set((round(x, 5), round(y, 5)) for x, y in points))
+    if len(pts) < 3:
+        return pts
+    def cross(o, a, b): return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    lo, hi = [], []
+    for p_ in pts:
+        while len(lo) >= 2 and cross(lo[-2], lo[-1], p_) <= 0: lo.pop()
+        lo.append(p_)
+    for p_ in reversed(pts):
+        while len(hi) >= 2 and cross(hi[-2], hi[-1], p_) <= 0: hi.pop()
+        hi.append(p_)
+    return lo[:-1] + hi[:-1]
+
+
+def project(points):
+    out_ = []
+    for p_ in points:
+        v = world_to_camera_view(scene, cam, p_)
+        out_.append((v.x, 1.0 - v.y))
+    return out_
+
+
+def set_pressed(black):
+    for o, is_black, _ in keys:
+        o.matrix_world = (press @ rest[o.name]) if is_black == black else rest[o.name]
+    for k, d in dampers.items():
+        d.matrix_world = (lift @ rest[d.name]) if keys[k][1] == black else rest[d.name]
+    bpy.context.view_layer.update()
+
+
+lines = []
+for k, (o, is_black, _) in enumerate(keys):
+    up = corners(o)
+    o.matrix_world = press @ rest[o.name]; bpy.context.view_layer.update()
+    down = corners(o)
+    o.matrix_world = rest[o.name]
+    pts = hull(project(up + down))
+    entry = f"k{k} {int(is_black)} {len(pts)} " + " ".join(f"{x:.5f} {y:.5f}" for x, y in pts)
+    if k in dampers:
+        d = dampers[k]
+        dup = corners(d)
+        d.matrix_world = lift @ rest[d.name]; bpy.context.view_layer.update()
+        ddown = corners(d)
+        d.matrix_world = rest[d.name]
+        dpts = hull(project(dup + ddown))
+        entry += f" | {len(dpts)} " + " ".join(f"{x:.5f} {y:.5f}" for x, y in dpts)
+    lines.append(entry)
+bpy.context.view_layer.update()
 render(scene, out)
+set_pressed(False)
+render(scene, out.replace(".png", "_wdown.png"))
+set_pressed(True)
+render(scene, out.replace(".png", "_bdown.png"))
+with open(out.replace(".png", "_keys.txt"), "w") as f:
+    f.write("\n".join(lines) + "\n")

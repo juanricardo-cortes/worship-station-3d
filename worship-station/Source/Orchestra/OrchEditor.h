@@ -22,7 +22,7 @@ public:
     juce::Label* createSliderTextBox (juce::Slider&) override;
 };
 
-class OrchestraEditor : public juce::AudioProcessorEditor, private juce::Timer
+class OrchestraEditor : public juce::AudioProcessorEditor, public hw::HostedViews, private juce::Timer
 {
 public:
     explicit OrchestraEditor (OrchestraProcessor&);
@@ -31,6 +31,8 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     void parentHierarchyChanged() override { resized(); }   // hosted in Worship Station or not
+    int getView() const override { return proc.mixerView ? 2 : proc.easyView ? 1 : 0; }
+    void setView (int view) override;
 
 private:
     struct Control
@@ -48,7 +50,6 @@ private:
     Control& addChoice (const juce::String& id, const juce::String& label);
     void stepPreset (int delta);
     void setArtic (int index);
-    void setView (int view);   // 0 = STAGE, 1 = EASY, 2 = MIXER
     void buildStage();
     void toggleLearn (const juce::String& paramId);
     void placeRow (std::vector<Control*>& row, juce::Rectangle<int> area, int labelH);
@@ -64,6 +65,7 @@ private:
     juce::Rectangle<int> faderArea, playArea, mixArea, hintArea, easyArticArea, titleArea;
     hw::Page fullPage, easyPage;
     juce::Viewport viewport;   // scrolls the full page on small screens
+    bool hosted = false;
     bool compact = false;
 
     juce::ComboBox presetBox;

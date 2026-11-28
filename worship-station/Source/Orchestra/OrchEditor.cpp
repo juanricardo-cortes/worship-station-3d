@@ -220,6 +220,7 @@ void OrchestraEditor::setView (int view)
     stageView.setVisible (view == 0);
     easyPage.setVisible (view == 1);
     viewport.setVisible (view == 2);   // every control, section by section
+    resized();
 }
 
 void OrchestraEditor::buildStage()
@@ -264,6 +265,7 @@ void OrchestraEditor::buildStage()
     hooks.rightClick = [this] (const juce::String& id) { midilearn::showMenu (proc.midiLearn, proc.apvts, id, *this); };
     articStrip.onPaint = nullptr;
     stageView.setup (s, std::move (pedals), hooks, stage::Hero::orchestra, &articStrip);
+    stageView.setLive (std::make_unique<stage::OrchestraLayer> ([this] (int section) { return proc.takeBusPeak (section); }));
 }
 
 void OrchestraEditor::toggleLearn (const juce::String& paramId)
@@ -325,6 +327,8 @@ void OrchestraEditor::paint (juce::Graphics& g)
     background.draw (g, getLocalBounds(), [this] (juce::Graphics& bg, juce::Rectangle<float> r)
     {
         hw::drawChassis (bg, r, colours::body);
+        if (hosted)
+            return;   // the station's chassis carries on underneath; no header or title of our own
         // brushed header strip with a thin gold light line underneath
         auto head = r.withBottom ((float) titleArea.getBottom());
         hw::drawChassis (bg, head, juce::Colour (0xff2a2b2e), true);
@@ -519,8 +523,13 @@ void OrchestraEditor::resized()
 {
     auto safe = hw::safeArea (*this); // keeps clear of the notch / home bar on a phone
     compact = hw::isCompact (safe);
+    hosted = hw::isHosted (*this);
 
-    auto headH = compact ? 46 : 56;
+    // Inside Worship Station the station's header and patch bar replace this one.
+    auto headH = hosted ? 0 : compact ? 46 : 56;
+    for (auto* c : { (juce::Component*) &fullButton, (juce::Component*) &easyButton, (juce::Component*) &mixerButton,
+                     (juce::Component*) &presetBox, (juce::Component*) &prevButton, (juce::Component*) &nextButton })
+        c->setVisible (! hosted);
     auto headRect = safe.removeFromTop (headH);
     auto top = headRect.reduced (compact ? 12 : 20, compact ? 7 : 12);
     titleArea = top.removeFromLeft (compact ? 170 : 290).withY (headRect.getY()).withHeight (headH).withTrimmedLeft (compact ? 0 : 4);
@@ -533,7 +542,7 @@ void OrchestraEditor::resized()
     fullButton.setBounds (views.reduced (2, 0));
     top.removeFromRight (12);
 
-    statusLabel.setVisible (top.getWidth() > 620);
+    statusLabel.setVisible (! hosted && top.getWidth() > 620);
     if (statusLabel.isVisible())
         statusLabel.setBounds (top.removeFromRight (top.getWidth() - 360));
 
@@ -542,21 +551,19 @@ void OrchestraEditor::resized()
     prevButton.setBounds (presetRow.removeFromLeft (buttonH));
     nextButton.setBounds (presetRow.removeFromRight (buttonH));
     presetBox.setBounds (presetRow.reduced (4, 0));
-    // Inside Worship Station its patch bar is the one patch selector.
-    auto hosted = findParentComponentOfClass<juce::AudioProcessorEditor>() != nullptr;
-    for (auto* c : { (juce::Component*) &presetBox, (juce::Component*) &prevButton, (juce::Component*) &nextButton })
-        c->setVisible (! hosted);
 
-    auto area = safe.reduced (compact ? 10 : 16, compact ? 6 : 4);
-    area.removeFromTop (compact ? 2 : 6);
+    auto area = hosted ? safe : safe.reduced (compact ? 10 : 16, compact ? 6 : 4);
+    if (! hosted)
+        area.removeFromTop (compact ? 2 : 6);
 
-    // On a short screen the MIDI keyboard is the input, so drop the on-screen one.
-    keyboard.setVisible (area.getHeight() >= 440);
+    // On a short screen the MIDI keyboard is the input, so drop the on-screen one. STAGE has none.
+    keyboard.setVisible (getView() != 0 && area.getHeight() >= 440);
     if (keyboard.isVisible())
     {
         keyboard.setBounds (area.removeFromBottom (74));
         keyboard.setKeyWidth ((float) keyboard.getWidth() / 43.0f); // C1..C7 white keys fill the width
-        area.removeFromBottom (10);
+        if (! hosted)
+            area.removeFromBottom (10);
     }
 
     easyPage.setBounds (area);

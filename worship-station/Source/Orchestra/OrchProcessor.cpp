@@ -236,6 +236,12 @@ void OrchestraProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         if (n > pos) engine.render (busBuf, pos, n - pos, bend, swellAt (pos), swellAt (n));
         engine.advanceClock (n - pos);
 
+        for (int b = 0; b < numBuses; ++b)
+        {
+            auto pk = juce::jmax (busBuf.getMagnitude (b * 2, 0, n), busBuf.getMagnitude (b * 2 + 1, 0, n)) * busGain[(size_t) b].getTargetValue();
+            if (pk > busPeak[(size_t) b].load()) busPeak[(size_t) b] = pk;
+        }
+
         auto* L = buffer.getWritePointer (0, chunkStart);
         auto* R = buffer.getWritePointer (1, chunkStart);
         for (int i = 0; i < n; ++i)
