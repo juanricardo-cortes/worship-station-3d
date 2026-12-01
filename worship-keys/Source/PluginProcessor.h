@@ -3,6 +3,7 @@
 #include "Effects.h"
 #include "Engine.h"
 #include "SampleBank.h"
+#include "EasyLayout.h"
 #include <array>
 #include <map>
 #include <string>
@@ -55,6 +56,10 @@ public:
     void clearAllMidiMappings();
     bool saveMidiMapIfChanged(); // call from the message thread
 
+    // The Easy page's 9 sliders (any knob can go on any slider), saved on this device with named profiles.
+    easyslots::Layout easyLayout { "WorshipKeys", { { "pianoLevel", "PIANO" }, { "epLevel", "E.PIANO" }, { "padLevel", "PAD" },
+                                                    { "bellLevel", "BELLS" }, { "pianoTone", "TONE" }, { "revMix", "REVERB" },
+                                                    { "hallMix", "HALL" }, { "delayMix", "DELAY" }, { "master", "MASTER" } } };
     bool easyView = false;  // EASY page (big faders / knobs), saved with the project
     bool mixerView = false; // MIXER page (every control); neither = STAGE
 

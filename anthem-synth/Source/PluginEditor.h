@@ -2,6 +2,7 @@
 #include "PluginProcessor.h"
 #include "../../worship-keys/Source/HardwareLook.h"
 #include "../../worship-keys/Source/StageLook.h"
+#include "../../worship-keys/Source/EasyPage.h"
 
 class AnthemLookAndFeel : public hw::PremiumLookAndFeel
 {
@@ -33,7 +34,6 @@ private:
         juce::String paramId, label;
         std::unique_ptr<midilearn::Slider> slider;
         std::unique_ptr<juce::ComboBox> combo;
-        std::unique_ptr<juce::TextButton> learnButton; // Easy page knobs only
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> sliderAttachment;
         std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> comboAttachment;
         juce::Rectangle<int> bounds;
@@ -51,22 +51,22 @@ private:
     std::unique_ptr<Control> makeKnob (const juce::String& id, const juce::String& label, juce::Component& parent, bool big);
     Control* addKnob (const juce::String& id, const juce::String& label);
     Control* addChoice (const juce::String& id, const juce::String& label);
-    void addEasyKnob (const juce::String& id, const juce::String& label, juce::Colour accent);
+    void showKnobMenu (const juce::String& paramId);   // MIDI learn + "Put in Easy mode"
     Section* addSection (const juce::String& title, juce::Colour accent, std::vector<Control*> items);
     void layoutRow (std::vector<Section*> row, juce::Rectangle<int> area);
-    void layoutEasy();
     void paintFullPage (juce::Graphics&);
-    void paintEasyPage (juce::Graphics&);
     void buildStage();
     void stepPreset (int delta);
     void toggleLearn (const juce::String& paramId);
 
     AnthemSynthProcessor& proc;
     AnthemLookAndFeel lnf;
-    std::vector<std::unique_ptr<Control>> controls, easyKnobs;
+    std::vector<std::unique_ptr<Control>> controls;
     std::vector<std::unique_ptr<Section>> sections;
     std::vector<std::vector<Section*>> wideRows, compactRows;
-    hw::Page fullPage, easyPage;
+    hw::Page fullPage;
+    std::vector<stage::PedalSpec> catalogue;   // every knob, by pedal (the Easy slider chooser)
+    std::unique_ptr<easyslots::Page> easyPage; // 9 sliders, any knob on any slider
     juce::Viewport viewport;   // scrolls the full page on small screens
     bool compact = false, hosted = false;
 
@@ -75,7 +75,7 @@ private:
     stage::StageView stageView;   // the main view: the synth on stage and the pedalboard
     juce::Label tempoLabel;
     hw::Keyboard keyboard;
-    hw::CachedBackground background, fullBackground, easyBackground;
+    hw::CachedBackground background, fullBackground;
     juce::Rectangle<int> titleArea, scopeArea;
     std::array<float, AnthemSynthProcessor::scopeSize> scopeData {};
     float meterLevel = -60;

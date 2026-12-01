@@ -2,6 +2,7 @@
 #include "PluginProcessor.h"
 #include "HardwareLook.h"
 #include "StageLook.h"
+#include "EasyPage.h"
 
 class NordLookAndFeel : public hw::PremiumLookAndFeel
 {
@@ -50,7 +51,6 @@ private:
         juce::String paramId, label;
         std::unique_ptr<LearnSlider> slider;
         std::unique_ptr<juce::ComboBox> combo;
-        std::unique_ptr<juce::TextButton> learnButton; // Easy page faders only
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> sliderAttachment;
         std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> comboAttachment;
         juce::Rectangle<int> bounds;
@@ -72,25 +72,24 @@ private:
 
     void timerCallback() override;
     void paintSections (juce::Graphics&);
-    void paintEasy (juce::Graphics&);
     void setupSlider (Control&, juce::Component& parent);
     Control* addKnob (const juce::String& id, const juce::String& label);
-    Control* addFader (const juce::String& id, const juce::String& label);
     Control* addChoice (const juce::String& id, const juce::String& label, const juce::StringArray& items, int firstItemId);
     void showMidiMenu (const juce::String& paramId);
     void toggleLearn (const juce::String& paramId);
     void buildStage();
     void stepPreset (int delta);
     void layoutRow (std::vector<Section*> row, juce::Rectangle<int> area);
-    void layoutEasy();
     juce::String midiSignature() const;
 
     WorshipKeysProcessor& proc;
     NordLookAndFeel lnf;
-    std::vector<std::unique_ptr<Control>> controls, faders;
+    std::vector<std::unique_ptr<Control>> controls;
     std::vector<std::unique_ptr<Section>> sections;
     std::vector<std::vector<Section*>> wideRows, compactRows;
-    Panel panel, easyPanel;
+    Panel panel;
+    std::vector<stage::PedalSpec> catalogue;   // every knob, by pedal (the Easy slider chooser)
+    std::unique_ptr<easyslots::Page> easyPage; // 9 sliders, any knob on any slider
     juce::Viewport viewport;
     juce::Rectangle<int> titleArea;
     bool compact = false, hosted = false;

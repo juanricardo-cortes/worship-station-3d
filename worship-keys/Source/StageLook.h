@@ -722,6 +722,14 @@ public:
 
     void closePanel() { if (panel.isVisible()) panel.close(); }
 
+    // Opens the pedal with this title, as if it was tapped (used by WSRender --promo).
+    bool openPedal (const juce::String& pedalTitle)
+    {
+        for (auto& p : pedals)
+            if (p->spec.title == pedalTitle && p->onOpen) { p->onOpen(); return true; }
+        return false;
+    }
+
     // Makes the stage render come alive (see LiveLayer).
     void setLive (std::unique_ptr<LiveLayer> layer)
     {

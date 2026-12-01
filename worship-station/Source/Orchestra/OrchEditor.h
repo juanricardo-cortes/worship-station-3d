@@ -40,7 +40,6 @@ private:
         juce::String paramId, label;
         std::unique_ptr<midilearn::Slider> slider;
         std::unique_ptr<juce::ComboBox> combo;
-        std::unique_ptr<juce::TextButton> learnButton; // Easy page faders only
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> sliderAttachment;
         std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> comboAttachment;
     };
@@ -52,6 +51,7 @@ private:
     void setArtic (int index);
     void buildStage();
     void toggleLearn (const juce::String& paramId);
+    void showKnobMenu (const juce::String& paramId);   // MIDI learn + "Put in Easy mode"
     void placeRow (std::vector<Control*>& row, juce::Rectangle<int> area, int labelH);
     void layoutFullPage (juce::Rectangle<int> area);
     void layoutEasyPage();
@@ -61,9 +61,11 @@ private:
     OrchestraProcessor& proc;
     OrchLookAndFeel lnf;
     std::vector<std::unique_ptr<Control>> controls;
-    std::vector<Control*> faders, playKnobs, mixKnobs, easyFaders;
+    std::vector<Control*> faders, playKnobs, mixKnobs;
     juce::Rectangle<int> faderArea, playArea, mixArea, hintArea, easyArticArea, titleArea;
-    hw::Page fullPage, easyPage;
+    hw::Page fullPage, easyPage;               // easyPage: playing styles on top, the 9 sliders below
+    std::vector<stage::PedalSpec> catalogue;   // every knob, by pedal (the Easy slider chooser)
+    std::unique_ptr<easyslots::Page> easySliders;
     juce::Viewport viewport;   // scrolls the full page on small screens
     bool hosted = false;
     bool compact = false;

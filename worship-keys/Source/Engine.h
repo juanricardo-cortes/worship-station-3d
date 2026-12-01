@@ -341,8 +341,9 @@ struct PadVoice : VoiceBase
 };
 
 //==============================================================================
-// Glassy FM bell / glockenspiel: an inharmonic 1:3.5 pair whose brightness dies quickly,
-// plus a 1:1 sine body that rings. Lets go slowly after note-off, like a struck bar.
+// Soft FM bell: an inharmonic 1:3.5 pair whose brightness dies quickly, plus a 1:1 sine body that rings.
+// Voiced warm for sitting behind a piano: gentle strike (no click), modest FM index, a low-pass that follows the
+// Tone knob, and a velocity curve that keeps hard hits from jumping out. Lets go slowly after note-off.
 struct BellVoice : VoiceBase
 {
     double phase = 0, inc = 0;
@@ -350,6 +351,7 @@ struct BellVoice : VoiceBase
     float amp = 0, ampCoef = 1, attack = 0, attackInc = 1;
     float relEnv = 1, relCoef = 1;
     float panL = 0.7f, panR = 0.7f;
+    float lpCoef = 1, lp1 = 0, lp2 = 0;   // 2-pole smoothing low-pass
     bool releasing = false;
 
     void start (int n, float v, double sr, const EngineParams& p)
@@ -361,16 +363,19 @@ struct BellVoice : VoiceBase
 
         // Highest sideband sits near (3.5 * (idx + 1)) * hz: shrink the index before it aliases.
         auto alias = juce::jlimit (0.0f, 1.0f, (float) (sr * 0.45 / (hz * 18.0)));
-        idx = (0.8f + p.bellTone * 4.0f) * (0.5f + 0.5f * v) * alias;
-        idxCoef = wk::tauCoef (0.12f + 0.25f * (1.0f - p.bellTone), sr);
-        ping = hz * 4.0 < sr * 0.45 ? (0.15f + 0.35f * p.bellTone) * v : 0.0f;
-        pingCoef = wk::tauCoef (0.05f, sr);
+        idx = (0.25f + p.bellTone * 1.6f) * (0.6f + 0.4f * v) * alias;
+        idxCoef = wk::tauCoef (0.06f + 0.14f * p.bellTone, sr);
+        ping = hz * 4.0 < sr * 0.45 ? (0.03f + 0.12f * p.bellTone) * v : 0.0f;
+        pingCoef = wk::tauCoef (0.03f, sr);
+        auto cutoff = juce::jmin (sr * 0.45, juce::jmax (hz * 2.5, 1800.0 + 3500.0 * p.bellTone));
+        lpCoef = 1.0f - (float) std::exp (-wk::twoPi * cutoff / sr);
+        lp1 = lp2 = 0;
 
         auto decay = p.bellDecay * std::pow (2.0f, -(float) (played - 72) / 24.0f);
-        amp = 0.3f + 0.7f * v;
+        amp = 0.25f + 0.6f * std::pow (v, 1.6f);
         ampCoef = wk::t60Coef (decay, sr);
         attack = 0.0f;
-        attackInc = (float) (1.0 / (0.001 * sr));
+        attackInc = (float) (1.0 / (0.007 * sr)); // 7 ms: a mallet, not a click
         relEnv = 1.0f;
         releasing = false;
 
@@ -395,7 +400,9 @@ struct BellVoice : VoiceBase
             auto s = (float) std::sin (th + idx * std::sin (3.5 * th)) + ping * (float) std::sin (4.0 * th);
 
             attack = juce::jmin (1.0f, attack + attackInc);
-            s *= amp * attack * relEnv * 0.25f;
+            lp1 += lpCoef * (s - lp1);
+            lp2 += lpCoef * (lp1 - lp2);
+            s = lp2 * amp * attack * attack * relEnv * 0.2f;
             L[i] += s * panL;
             R[i] += s * panR;
 

@@ -5,6 +5,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <array>
 #include <atomic>
+#include <functional>
 
 namespace midilearn
 {
@@ -157,7 +158,9 @@ struct Slider : public juce::Slider
 };
 
 // The right-click menu on any mappable control.
-inline void showMenu (Map& map, juce::AudioProcessorValueTreeState& apvts, const juce::String& id, juce::Component& target)
+// addExtra (optional) appends more items, e.g. "Put in Easy mode".
+inline void showMenu (Map& map, juce::AudioProcessorValueTreeState& apvts, const juce::String& id, juce::Component& target,
+                      std::function<void (juce::PopupMenu&)> addExtra = {})
 {
     juce::PopupMenu m;
     if (auto* p = apvts.getParameter (id))
@@ -172,6 +175,7 @@ inline void showMenu (Map& map, juce::AudioProcessorValueTreeState& apvts, const
                false, [&map, id] { map.clear (id); });
     m.addSeparator();
     m.addItem ("Clear ALL MIDI mappings", [&map] { map.clearAll(); });
+    if (addExtra) addExtra (m);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&target).withMousePosition());
 }
 

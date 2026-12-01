@@ -87,6 +87,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout OrchestraProcessor::createLa
     add ("revSize", "Hall Size", Range (0, 1), 0.8f);
     add ("revPreDelay", "Pre-Delay", Range (0, 150, 1), 20, "ms");
     add ("revTone", "Hall Tone", skewed (1000, 12000, 5000), 6000, "Hz");
+    p.push_back (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "revType", 1 }, "Reverb Type", spacefx::SpaceReverb::typeNames, 0));
     add ("master", "Master", Range (-24, 6, 0.1f), 0, "dB");
 
     return { p.begin(), p.end() };
@@ -156,6 +157,7 @@ void OrchestraProcessor::readParams (Params& e, keyspack::fx::Params& f)
     f.revSize = param ("revSize");
     f.revPreDelayMs = param ("revPreDelay");
     f.revToneHz = param ("revTone");
+    f.revType = (int) std::lround (param ("revType"));
     f.shimmer = 0.0f;
     f.masterDb = param ("master");
 

@@ -2,6 +2,7 @@
 #include <juce_dsp/juce_dsp.h>
 #include <cmath>
 #include <vector>
+#include "../../worship-keys/Source/SpaceReverb.h"
 
 // Post-synth effects: tone EQ -> stereo chorus -> ping-pong delay send -> FDN reverb send
 // (with shimmer) -> master -> pump -> limiter. The delay line, biquad and reverb tank are the
@@ -92,6 +93,7 @@ struct Params
     float chorusMix = 0.25f, chorusRate = 0.5f, chorusDepth = 0.5f;
     float delayMix = 0.15f, delayFeedback = 0.35f, delaySamples = 24000;
     float revMix = 0.25f, revDecay = 3.5f, revSize = 0.75f, revToneHz = 7000, shimmer = 0;
+    int revType = 0;   // 0 classic (the FDN send below), 1 Bloom, 2 Shimmer, 3 Cloud (spacefx::SpaceReverb)
     float masterDb = 0;
 };
 
@@ -230,6 +232,15 @@ public:
         modPhase = 0;
     }
 
+    // Empties the tank (before it comes back from idle, so no stale tail plays).
+    void clear()
+    {
+        pre.clear();
+        for (auto& a : ap) a.clear();
+        for (int i = 0; i < N; ++i) { lines[i].clear(); damp[i] = 0; }
+        shimmerFb = 0;
+    }
+
     void process (const float* in, float* outL, float* outR, int n, const Params& p)
     {
         auto sizeScale = 0.55f + 1.15f * p.revSize;
@@ -349,12 +360,17 @@ public:
         chorus.prepare (sr);
         delay.prepare (sr);
         reverb.prepare (sr);
+        space.prepare (sr);
         limiter.prepare (sr);
         auto size = (size_t) juce::jmax (maxBlock, 2048);
         for (auto* v : { &send, &dL, &dR, &rIn, &rL, &rR }) v->assign (size, 0.0f);
         lastLowCut = lastBright = -1000;
         master.reset (sr, 0.05);
         master.setCurrentAndTargetValue (1.0f);
+        rampCoef = 1.0f - std::exp (-1.0f / (0.04f * (float) sr));
+        classicIn = 1.0f;
+        classicMix = -1.0f;
+        classicLive = true;
     }
 
     int maxBlock() const { return (int) send.size(); }
@@ -386,16 +402,39 @@ public:
 
         for (int i = 0; i < n; ++i)
             rIn[(size_t) i] = send[(size_t) i] + 0.5f * p.delayMix * (dL[(size_t) i] + dR[(size_t) i]);
-        reverb.process (rIn.data(), rL.data(), rR.data(), n, p);
-
-        master.setTargetValue (fromDb (p.masterDb));
-        auto dry = 1.0f - 0.3f * p.revMix;
+        // Classic = the send reverb here; Bloom / Shimmer / Cloud run on the whole mix below instead. Switched away,
+        // the classic send fades out and its tail rings on at its last mix (trails), then it idles.
+        auto classic = p.revType == 0;
+        if (classic) classicParams = p;
+        if (classic && ! classicLive) { reverb.clear(); classicLive = true; }
+        if (classicMix < 0.0f) classicMix = classicParams.revMix;
         for (int i = 0; i < n; ++i)
         {
-            auto g = master.getNextValue() * (pumpGain != nullptr ? pumpGain[i] : 1.0f);
-            L[i] = g * (dry * L[i] + p.delayMix * dL[(size_t) i] + 1.3f * p.revMix * rL[(size_t) i]);
-            R[i] = g * (dry * R[i] + p.delayMix * dR[(size_t) i] + 1.3f * p.revMix * rR[(size_t) i]);
+            classicIn += rampCoef * ((classic ? 1.0f : 0.0f) - classicIn);
+            rIn[(size_t) i] *= classicIn;
         }
+        if (classicLive)
+            reverb.process (rIn.data(), rL.data(), rR.data(), n, classicParams);
+        else
+        {
+            std::fill (rL.begin(), rL.begin() + n, 0.0f);
+            std::fill (rR.begin(), rR.begin() + n, 0.0f);
+        }
+
+        master.setTargetValue (fromDb (p.masterDb));
+        float peak = 0;
+        for (int i = 0; i < n; ++i)
+        {
+            classicMix += rampCoef * (classicParams.revMix - classicMix);
+            auto dry = 1.0f - 0.3f * classicMix * classicIn;
+            auto wet = 1.3f * classicMix;
+            auto g = master.getNextValue() * (pumpGain != nullptr ? pumpGain[i] : 1.0f);
+            L[i] = g * (dry * L[i] + p.delayMix * dL[(size_t) i] + wet * rL[(size_t) i]);
+            R[i] = g * (dry * R[i] + p.delayMix * dR[(size_t) i] + wet * rR[(size_t) i]);
+            peak = juce::jmax (peak, std::abs (wet * rL[(size_t) i]), std::abs (wet * rR[(size_t) i]));
+        }
+        if (! classic && classicIn < 1.0e-4f && peak < 1.0e-5f) classicLive = false;
+        space.process (L, R, n, p.revType, p.revMix, p.revDecay);
         limiter.process (L, R, n);
     }
 
@@ -407,9 +446,13 @@ private:
     Chorus chorus;
     PingPongDelay delay;
     Reverb reverb;
+    spacefx::SpaceSwitcher space;
     Limiter limiter;
     std::vector<float> send, dL, dR, rIn, rL, rR;
     float lastLowCut = -1000, lastBright = -1000;
     juce::SmoothedValue<float> master;
+    Params classicParams;
+    float rampCoef = 0.001f, classicIn = 1.0f, classicMix = -1.0f;
+    bool classicLive = true;
 };
 } // namespace sfx

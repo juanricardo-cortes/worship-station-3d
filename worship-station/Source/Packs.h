@@ -28,6 +28,9 @@
 #include "../../worship-keys/Source/StageLook.h"
 #include "../../worship-keys/Source/AndroidAssets.h"
 #include "../../worship-keys/Source/MidiLearn.h"
+#include "../../worship-keys/Source/SpaceReverb.h"
+#include "../../worship-keys/Source/EasyLayout.h"
+#include "../../worship-keys/Source/EasyPage.h"
 
 namespace keyspack
 {

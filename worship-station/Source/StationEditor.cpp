@@ -763,6 +763,7 @@ void StationEditor::resized()
     auto setupW = compact ? 84 : 180;
     setupButton.setBounds (h.removeFromRight (setupW).withSizeKeepingCentre (setupW, compact ? 34 : 40));
     h.removeFromRight (compact ? 8 : 20);
+
     for (int i = 0; i < StationProcessor::numPacks; ++i)
     {
         auto cell = h.removeFromLeft (juce::jmin (250, h.getWidth() / (StationProcessor::numPacks - i)));

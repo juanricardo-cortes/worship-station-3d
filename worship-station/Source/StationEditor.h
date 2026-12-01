@@ -103,6 +103,7 @@ private:
     std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>, StationProcessor::numPacks> volumeAttachments;
     std::array<float, StationProcessor::numPacks> meters {};
     juce::TextButton setupButton { "CONTROLLER SETUP" };
+
     juce::Label hint;
     PatchBar patchBar;
     SetupPanel setup;

@@ -139,6 +139,7 @@ void StationProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
         silentSamples[(size_t) i] = 0;
     }
     masterGain.reset (sr, 0.03);
+    limiter.prepare (sr);
     deviceMidi.ensureSize (4096);
     chunkMidi.ensureSize (4096);
     for (auto& c : collectors)
@@ -282,6 +283,7 @@ void StationProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             L[s] *= g;
             R[s] *= g;
         }
+        limiter.process (L, R, n);
     }
     clock += total;
 }

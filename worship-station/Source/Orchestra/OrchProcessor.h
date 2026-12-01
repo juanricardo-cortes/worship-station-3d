@@ -44,6 +44,10 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     midilearn::Map midiLearn { apvts, "PraiseOrchestra" }; // faders <-> controller CCs, shared by every project
     juce::MidiKeyboardState keyboardState;
+    // The Easy page's 9 sliders (any knob can go on any slider), saved on this device with named profiles.
+    easyslots::Layout easyLayout { "PraiseOrchestra", { { "strings", "STRINGS" }, { "brass", "BRASS" }, { "lowEnd", "LOW END" },
+                                                        { "timpani", "TIMPANI" }, { "hits", "CYMBALS" }, { "susAttack", "SWELL" },
+                                                        { "octUp", "OCT UP" }, { "revMix", "HALL" }, { "master", "MASTER" } } };
     bool easyView = false;  // EASY page (big faders / knobs), saved with the project
     bool mixerView = false; // MIXER page (every control); neither = STAGE
 

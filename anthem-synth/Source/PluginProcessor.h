@@ -3,6 +3,7 @@
 #include "SynthEngine.h"
 #include "SynthFx.h"
 #include "../../worship-keys/Source/MidiLearn.h"
+#include "../../worship-keys/Source/EasyLayout.h"
 #include <map>
 #include <string>
 #include <string_view>
@@ -50,6 +51,10 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     midilearn::Map midiLearn { apvts, "AnthemSynth" }; // knobs <-> controller CCs, shared by every project
     juce::MidiKeyboardState keyboardState;
+    // The Easy page's 9 sliders (any knob can go on any slider), saved on this device with named profiles.
+    easyslots::Layout easyLayout { "AnthemSynth", { { "cutoff", "BRIGHTNESS" }, { "aAtk", "ATTACK" }, { "aRel", "RELEASE" },
+                                                    { "motionDepth", "MOTION" }, { "chorusMix", "CHORUS" }, { "delayMix", "DELAY" },
+                                                    { "revMix", "REVERB" }, { "revDecay", "REVERB DECAY" }, { "master", "VOLUME" } } };
     bool easyView = false;  // EASY page (big faders / knobs), saved with the project
     bool mixerView = false; // MIXER page (every control); neither = STAGE
 

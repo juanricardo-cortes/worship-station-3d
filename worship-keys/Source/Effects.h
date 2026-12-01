@@ -2,6 +2,7 @@
 #include <juce_dsp/juce_dsp.h>
 #include <cmath>
 #include <vector>
+#include "SpaceReverb.h"
 
 namespace fx
 {
@@ -101,6 +102,7 @@ struct Params
     float chorusMix = 0.2f, chorusRate = 0.3f;
     float delayMix = 0.0f, delayFeedback = 0.3f, delaySamples = 22050;
     float revMix = 0.3f, revDecay = 3.0f, revSize = 0.7f, revPreDelayMs = 30, revToneHz = 6000, shimmer = 0.0f;
+    int revType = 0;   // 0 classic (the shimmer tank below), 1 Bloom, 2 Shimmer, 3 Cloud (spacefx::SpaceReverb)
     // Grand: weight and size without darkening (all off by default)
     float bodyDb = 0, width = 0, bloom = 0, hallMix = 0, hallDecay = 5.0f;
     float masterDb = 0;
@@ -211,15 +213,18 @@ public:
         sr = newSr;
         for (auto& d : lines) d.init ((int) (0.05 * sr));
         for (auto& h : lowCut) h.highPass (sr, 300.0); // keep the bass mono and focused
+        mixCoef = 1.0f - std::exp (-1.0f / (0.03f * (float) sr));
+        mixSm = 0;
     }
 
     void process (float* L, float* R, int n, float mix, float rateHz)
     {
-        if (mix <= 0.001f) { for (int i = 0; i < n; ++i) { lines[0].push (L[i]); lines[1].push (R[i]); } return; }
+        if (mix <= 0.001f && mixSm < 1.0e-4f) { mixSm = 0; for (int i = 0; i < n; ++i) { lines[0].push (L[i]); lines[1].push (R[i]); } return; }
         auto inc = rateHz / sr;
-        auto norm = 1.0f / (1.0f + 0.5f * mix);
         for (int i = 0; i < n; ++i)
         {
+            mixSm += mixCoef * (mix - mixSm); // turning it on / off glides instead of stepping
+            auto norm = 1.0f / (1.0f + 0.5f * mixSm);
             auto lfoL = (float) std::sin (juce::MathConstants<double>::twoPi * phase);
             auto lfoR = (float) std::cos (juce::MathConstants<double>::twoPi * phase);
             phase += inc;
@@ -230,13 +235,14 @@ public:
             auto msBase = 9.0f, msDepth = 3.5f;
             auto wl = lowCut[0].process (lines[0].read ((msBase + msDepth * (1.0f + lfoL)) * (float) sr * 0.001f), 0);
             auto wr = lowCut[1].process (lines[1].read ((msBase + msDepth * (1.0f + lfoR)) * (float) sr * 0.001f), 0);
-            L[i] = (L[i] + mix * wl) * norm;
-            R[i] = (R[i] + mix * wr) * norm;
+            L[i] = (L[i] + mixSm * wl) * norm;
+            R[i] = (R[i] + mixSm * wr) * norm;
         }
     }
 
 private:
     double sr = 44100, phase = 0;
+    float mixCoef = 0.001f, mixSm = 0;
     DelayLine lines[2];
     Biquad lowCut[2];
 };
@@ -311,19 +317,23 @@ public:
         for (auto& b : hp) b.highPass (sr, 300.0);
         for (auto& b : lp) b.lowPass (sr, 4000.0);
         current = -1;
+        mixCoef = 1.0f - std::exp (-1.0f / (0.03f * (float) sr));
+        mixSm = 0;
     }
 
     void process (float* L, float* R, int n, float mix, float feedback, float delaySamples)
     {
         auto target = juce::jlimit (16.0f, (float) lines[0].buf.size() - 4.0f, delaySamples);
         if (current < 0) current = target;
-        if (mix <= 0.001f)
+        if (mix <= 0.001f && mixSm < 1.0e-4f)
         {
+            mixSm = 0;
             for (int i = 0; i < n; ++i) { lines[0].push (0); lines[1].push (0); }
             return;
         }
         for (int i = 0; i < n; ++i)
         {
+            mixSm += mixCoef * (mix - mixSm);
             current += (target - current) * 0.0005f;
             auto dl = lines[0].read (current);
             auto dr = lines[1].read (current);
@@ -331,14 +341,14 @@ public:
             auto fr = lp[1].process (hp[1].process (dl, 0), 0);
             lines[0].push (0.5f * (L[i] + R[i]) + feedback * fl);
             lines[1].push (feedback * fr);
-            L[i] += mix * dl;
-            R[i] += mix * dr;
+            L[i] += mixSm * dl;
+            R[i] += mixSm * dr;
         }
     }
 
 private:
     double sr = 44100;
-    float current = -1;
+    float current = -1, mixCoef = 0.001f, mixSm = 0;
     DelayLine lines[2];
     Biquad hp[2], lp[2];
 };
@@ -396,6 +406,17 @@ public:
         shifter.prepare (sr);
         shimmerFb = 0;
         modPhase = 0;
+        gainCoef = 1.0f - std::exp (-1.0f / (0.03f * (float) sr));
+        wetSm = drySm = -1.0f;
+    }
+
+    // Empties the tank (before it comes back from idle, so no stale tail plays).
+    void clear()
+    {
+        pre.clear();
+        for (auto& a : ap) a.clear();
+        for (int i = 0; i < N; ++i) { lines[i].clear(); damp[i] = 0; }
+        shimmerFb = 0;
     }
 
     // wetOnly: write just the reverb (for a reverb that runs in parallel with another).
@@ -415,6 +436,7 @@ public:
         auto shimmer = p.shimmer;
         auto wetGain = p.revMix * 0.9f;
         auto dryGain = wetOnly ? 0.0f : 1.0f - 0.25f * p.revMix;
+        if (wetSm < 0.0f) { wetSm = wetGain; drySm = dryGain; }
 
         for (int i = 0; i < n; ++i)
         {
@@ -466,8 +488,10 @@ public:
             else
                 shimmerFb = 0;
 
-            L[i] = L[i] * dryGain + wl * wetGain;
-            R[i] = R[i] * dryGain + wr * wetGain;
+            wetSm += gainCoef * (wetGain - wetSm); // a jump in Mix (patch change) glides instead of stepping
+            drySm += gainCoef * (dryGain - drySm);
+            L[i] = L[i] * drySm + wl * wetSm;
+            R[i] = R[i] * drySm + wr * wetSm;
         }
     }
 
@@ -479,25 +503,31 @@ private:
     float apLen[4] {}, len[N] {}, damp[N] {};
     Biquad inHp, shHp, shLp;
     OctaveUp shifter;
-    float shimmerFb = 0, lengthScale = 1.0f, inputHpHz = 220.0f;
+    float shimmerFb = 0, lengthScale = 1.0f, inputHpHz = 220.0f, gainCoef = 0.001f, wetSm = -1.0f, drySm = -1.0f;
 };
 
 //==============================================================================
 class Chain
 {
 public:
-    void prepare (double sr, int maxBlock)
+    void prepare (double newSr, int maxBlock)
     {
+        sr = newSr;
         eq.prepare (sr);
         comp.prepare (sr);
         chorus.prepare (sr);
         delay.prepare (sr);
         reverb.prepare (sr);
+        space.prepare (sr);
         bloom.prepare (sr);
         widener.prepare (sr);
         hall.configure (2.3f, 80.0f);
         hall.prepare (sr);
         hallBuf.setSize (2, maxBlock);
+        revBuf.setSize (2, maxBlock);
+        rampCoef = 1.0f - std::exp (-1.0f / (0.04f * (float) sr));
+        classicIn = classicDry = 1.0f;
+        classicLive = true;
         limiter.prepare ({ sr, (juce::uint32) maxBlock, 2 });
         limiter.setThreshold (-0.8f);
         limiter.setRelease (120.0f);
@@ -519,7 +549,8 @@ public:
         delay.process (L, R, n, p.delayMix, p.delayFeedback, p.delaySamples);
 
         // Hall: a big, warm second reverb in parallel with the room reverb (fed the same signal).
-        auto hallOn = p.hallMix > 0.001f;
+        if (p.hallMix > 0.001f) hallHold = (int) (0.25 * sr); else hallHold = juce::jmax (0, hallHold - n);
+        auto hallOn = hallHold > 0;   // runs on for 250 ms after it is turned off, so it glides out
         if (hallOn)
         {
             if (n > hallBuf.getNumSamples()) // a host sent more than it announced
@@ -535,7 +566,8 @@ public:
             hp.shimmer = 0.0f;
             hall.process (hallBuf.getWritePointer (0), hallBuf.getWritePointer (1), n, hp, true);
         }
-        reverb.process (L, R, n, p);
+        processClassic (L, R, n, p);
+        space.process (L, R, n, p.revType, p.revMix, p.revDecay); // fades out (then idles) on Classic
         if (hallOn)
         {
             juce::FloatVectorOperations::add (L, hallBuf.getReadPointer (0), n);
@@ -558,14 +590,54 @@ public:
     float getGainReductionDb() const { return comp.grDb; }
 
 private:
+    // The classic reverb, with trails: switched to another type it stops taking input and rings out at its last
+    // settings while the new type fades in, then idles. The wet runs in parallel so the dry level only ever glides.
+    void processClassic (float* L, float* R, int n, const Params& p)
+    {
+        auto on = p.revType == 0;
+        if (on) classicParams = p;
+        if (! on && ! classicLive && classicDry > 0.9999f) return;
+        if (on && ! classicLive) { reverb.clear(); classicLive = true; }
+        if (n > revBuf.getNumSamples()) revBuf.setSize (2, n, false, false, true);
+        auto* wl = revBuf.getWritePointer (0);
+        auto* wr = revBuf.getWritePointer (1);
+        auto inTarget = on ? 1.0f : 0.0f;
+        auto dryTarget = on ? 1.0f - 0.25f * p.revMix : 1.0f;
+        for (int i = 0; i < n; ++i)
+        {
+            classicIn += rampCoef * (inTarget - classicIn);
+            wl[i] = L[i] * classicIn;
+            wr[i] = R[i] * classicIn;
+        }
+        if (classicLive)
+            reverb.process (wl, wr, n, classicParams, true);
+        else
+            revBuf.clear (0, n);
+        float peak = 0;
+        for (int i = 0; i < n; ++i)
+        {
+            classicDry += rampCoef * (dryTarget - classicDry);
+            L[i] = L[i] * classicDry + wl[i];
+            R[i] = R[i] * classicDry + wr[i];
+            peak = juce::jmax (peak, std::abs (wl[i]), std::abs (wr[i]));
+        }
+        if (! on && classicIn < 1.0e-4f && peak < 1.0e-5f) classicLive = false;
+    }
+
     Equaliser eq;
     Compressor comp;
     Chorus chorus;
     TempoDelay delay;
     ShimmerReverb reverb, hall;
+    spacefx::SpaceSwitcher space;
     Bloom bloom;
     Widener widener;
-    juce::AudioBuffer<float> hallBuf;
+    juce::AudioBuffer<float> hallBuf, revBuf;
+    Params classicParams;
+    float rampCoef = 0.001f, classicIn = 1.0f, classicDry = 1.0f;
+    bool classicLive = true;
+    int hallHold = 0;
+    double sr = 44100;
     juce::dsp::Limiter<float> limiter;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> master { 1.0f };
 };

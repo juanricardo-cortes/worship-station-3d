@@ -113,6 +113,7 @@ int main (int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI init;
     StationProcessor::persistSettings = false; // never touch the real controller setup
     midilearn::Map::persist = false;            // ...or the Synth / Orchestra knob mappings
+    easyslots::Layout::persist = false;         // ...or the Easy page slider layouts
 
     auto root = juce::File::getCurrentWorkingDirectory();
     StationProcessor st;
@@ -120,10 +121,19 @@ int main (int argc, char** argv)
 
     auto& keys = dynamic_cast<keyspack::WorshipKeysProcessor&> (st.getPack (0));
     auto& orchestra = dynamic_cast<orch::OrchestraProcessor&> (st.getPack (2));
-    // The routing tests need a Keys patch whose tail dies within a few seconds (the GRAND patches ring for longer).
-    int shortKeys = 0;
-    for (int i = 0; i < keys.getNumPrograms(); ++i)
-        if (keys.getProgramName (i) == "Warm Stage Grand") shortKeys = i;
+    // The routing tests need a Keys sound whose tail dies within a few seconds: the first patch (original grand)
+    // with the pad, delay and long reverbs taken out.
+    const int shortKeys = 0;
+    auto setKeys = [&] (const char* id, float v) { if (auto* p = keys.apvts.getParameter (id)) p->setValueNotifyingHost (p->convertTo0to1 (v)); };
+    auto useShortKeys = [&]
+    {
+        keys.setCurrentProgram (shortKeys);
+        for (auto id : { "chorusMix", "delayMix", "hallMix", "shimmer", "comp", "drive" }) setKeys (id, 0.0f);
+        setKeys ("padLevel", -60.0f);
+        setKeys ("epLevel", -60.0f);
+        setKeys ("revMix", 0.15f);
+        setKeys ("revDecay", 1.5f);
+    };
     for (int i = 0; i < 1200 && ! (keys.samplesReady() && orchestra.samplesReady()); ++i)
         juce::Thread::sleep (100);
     std::cout << keys.getSampleStatus() << "\n" << orchestra.getSampleStatus() << "\n";
@@ -136,7 +146,7 @@ int main (int argc, char** argv)
         dir.createDirectory();
         // Show the patch bar in use: a favorite Soft Prayer patch, transposed +2 by pad 3.
         for (int i = 0; i < keys.getNumPrograms(); ++i)
-            if (keys.getProgramName (i) == "Soft Prayer - Wide Chorus") keys.setCurrentProgram (i);
+            if (keys.getProgramName (i) == "Soft Prayer Keys") keys.setCurrentProgram (i);
         st.toggleFavorite (0, keys.getCurrentProgram());
         st.pressPad (2);
         std::unique_ptr<juce::AudioProcessorEditor> ed (st.createEditor());
@@ -153,7 +163,13 @@ int main (int argc, char** argv)
         std::function<stage::Pedal* (juce::Component&)> findPedal = [&] (juce::Component& c) -> stage::Pedal*
         {
             if (! c.isVisible() && &c != ed.get()) return nullptr;
-            if (auto* pd = dynamic_cast<stage::Pedal*> (&c)) return pd;
+            if (auto* pd = dynamic_cast<stage::Pedal*> (&c)) // the reverb pedal (it has the Type switch)
+            {
+                for (auto& g : pd->spec.groups)
+                    for (auto& prm : g.params)
+                        if (prm.id == "revType") return pd;
+                return nullptr;
+            }
             for (auto* child : c.getChildren())
                 if (auto* pd = findPedal (*child)) return pd;
             return nullptr;
@@ -171,6 +187,23 @@ int main (int argc, char** argv)
                 os.setPosition (0); os.truncate();
                 juce::PNGImageFormat().writeImageToStream (img, os);
             }
+        }
+        // Each pack's Easy page (9 sliders + profile bar).
+        for (int p = 0; p < StationProcessor::numPacks; ++p)
+        {
+            st.selectPack (p);
+            for (int i = 0; i < 5; ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (60);
+            for (auto* c : ed->getChildren())
+                if (auto* views = dynamic_cast<hw::HostedViews*> (c))
+                {
+                    views->setView (1);
+                    for (int i = 0; i < 5; ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (60);
+                    auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+                    juce::FileOutputStream os (dir.getChildFile ("station_" + StationProcessor::packNames[p].toLowerCase() + "_easy.png"));
+                    os.setPosition (0); os.truncate();
+                    juce::PNGImageFormat().writeImageToStream (img, os);
+                    views->setView (0);
+                }
         }
         st.selectPack (0);
         for (int i = 0; i < 5; ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (60);
@@ -207,6 +240,98 @@ int main (int argc, char** argv)
 
     // The live STAGE views: play a chord into each pack and snapshot its stage while it sounds (the piano's keys down,
     // the synth's waveform, the orchestra sections playing).
+    // Ad footage: plays a script through the Station with its editor open and records the audio plus one frame every
+    // 1/30 s, so the 3D stage plays along. Script lines: "t,on,note,vel" "t,off,note" "t,param,id,value"
+    // "t,program,index" "t,open,PEDAL TITLE" "t,close" "t,view,STAGE|EASY|MIXER". Writes <dir>/audio.wav and <dir>/frames/f_00000.jpg...
+    if (argc >= 5 && juce::String (argv[1]) == "--promo")
+    {
+        juce::File script (argv[2]), dir (argv[3]);
+        auto seconds = juce::String (argv[4]).getDoubleValue();
+        auto scale = argc >= 6 ? juce::String (argv[5]).getFloatValue() : 1.5f;
+        auto framesDir = dir.getChildFile ("frames");
+        framesDir.deleteRecursively();
+        framesDir.createDirectory();
+
+        struct Cmd { double t; juce::StringArray f; };
+        std::vector<Cmd> cmds;
+        juce::StringArray lines;
+        script.readLines (lines);
+        for (auto& l : lines)
+            if (l.trim().isNotEmpty())
+            {
+                auto f = juce::StringArray::fromTokens (l.trim(), ",", "");
+                cmds.push_back ({ f[0].getDoubleValue(), f });
+            }
+        std::stable_sort (cmds.begin(), cmds.end(), [] (auto& a, auto& b) { return a.t < b.t; });
+
+        st.selectPack (0);
+        keys.easyView = keys.mixerView = false;
+        std::unique_ptr<juce::AudioProcessorEditor> ed (st.createEditor());
+        std::function<stage::StageView* (juce::Component&)> findStage = [&] (juce::Component& c) -> stage::StageView*
+        {
+            if (auto* s = dynamic_cast<stage::StageView*> (&c); s != nullptr && s->isVisible()) return s;
+            for (auto* ch : c.getChildren())
+                if (auto* s = findStage (*ch)) return s;
+            return nullptr;
+        };
+        auto pump = [] (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); };
+        for (int i = 0; i < 10; ++i) pump (40);
+
+        constexpr int sub = 400, perFrame = 4;      // 4 x 400 samples = 1/30 s at 48 kHz
+        auto total = (int) (seconds * rate);
+        juce::AudioBuffer<float> out (2, total), buf (2, sub);
+        out.clear();
+        size_t next = 0;
+        int frame = 0;
+        juce::JPEGImageFormat jpg;
+        jpg.setQuality (0.93f);
+        for (int pos = 0, blockNo = 0; pos < total; pos += sub, ++blockNo)
+        {
+            auto n = juce::jmin (sub, total - pos);
+            juce::MidiBuffer midi;
+            while (next < cmds.size() && (int) (cmds[next].t * rate) < pos + n)
+            {
+                auto& c = cmds[next++];
+                auto kind = c.f[1];
+                auto at = juce::jlimit (0, n - 1, (int) (c.t * rate) - pos);
+                if (kind == "on") midi.addEvent (on (c.f[2].getIntValue(), c.f[3].getIntValue()), at);
+                else if (kind == "off") midi.addEvent (off (c.f[2].getIntValue()), at);
+                else if (kind == "param") setKeys (c.f[2].toRawUTF8(), c.f[3].getFloatValue());
+                else if (kind == "program") keys.setCurrentProgram (c.f[2].getIntValue());
+                else if (kind == "open") { pump (5); if (auto* s = findStage (*ed)) s->openPedal (c.f[2]); }
+                else if (kind == "close") { if (auto* s = findStage (*ed)) s->closePanel(); }
+                else if (kind == "view")   // clicks the patch bar's STAGE / EASY / MIXER tab
+                {
+                    std::function<void (juce::Component&)> click = [&] (juce::Component& comp)
+                    {
+                        if (auto* b = dynamic_cast<juce::TextButton*> (&comp); b != nullptr && b->getButtonText() == c.f[2] && b->isVisible())
+                            b->triggerClick();
+                        for (auto* ch : comp.getChildren()) click (*ch);
+                    };
+                    click (*ed);
+                    pump (20);
+                }
+            }
+            juce::AudioBuffer<float> view (buf.getArrayOfWritePointers(), 2, n);
+            view.clear();
+            st.processBlock (view, midi);
+            for (int ch = 0; ch < 2; ++ch) out.copyFrom (ch, pos, view, ch, 0, n);
+            if (blockNo % perFrame == perFrame - 1)
+            {
+                pump (34);   // lets the stage's 30 Hz timer and the attachments catch up
+                auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, scale);
+                juce::FileOutputStream os (framesDir.getChildFile ("f_" + juce::String (frame++).paddedLeft ('0', 5) + ".jpg"));
+                os.setPosition (0); os.truncate();
+                jpg.writeImageToStream (img, os);
+            }
+        }
+        writeWav (out, dir.getChildFile ("audio.wav"));
+        std::cout << "Promo: " << frame << " frames, peak " << juce::String (db (out.getMagnitude (0, total)), 1) << " dB -> "
+                  << dir.getFullPathName() << "\n";
+        ed.reset();
+        return 0;
+    }
+
     if (argc >= 3 && juce::String (argv[1]) == "--live")
     {
         juce::File dir (argv[2]);
@@ -323,7 +448,7 @@ int main (int argc, char** argv)
     }
 
     // Long held chord: sustains must loop, not fade out when the recordings run out (~8 s).
-    for (auto index : { 6, 7, 8 })
+    for (auto index : { 0 })
     {
         orchestra.setCurrentProgram (index);
         wait (st, 0.1);
@@ -343,8 +468,104 @@ int main (int argc, char** argv)
     }
 
     //==========================================================================
+    // Reverb pedal types: Classic (the pack's own reverb) / Bloom / Shimmer / Cloud, per pack. Each must stay clean,
+    // add a long tail, and stay in level with the dry sound.
+    std::cout << "\nReverb pedal types\n";
+    {
+        auto& synthPack = dynamic_cast<synthpack::AnthemSynthProcessor&> (st.getPack (1));
+        struct PackUnderTest { int index; juce::AudioProcessorValueTreeState* apvts; const char* name; };
+        for (auto pk : { PackUnderTest { 0, &keys.apvts, "Keys" }, PackUnderTest { 1, &synthPack.apvts, "Synth" },
+                         PackUnderTest { 2, &orchestra.apvts, "Orchestra" } })
+        {
+            auto set = [&] (const char* id, float v) { if (auto* p = pk.apvts->getParameter (id)) p->setValueNotifyingHost (p->convertTo0to1 (v)); };
+            st.selectPack (pk.index);
+            if (pk.index == 0) useShortKeys(); else st.getPack (pk.index).setCurrentProgram (0);
+            set ("delayMix", 0.0f);
+            if (pk.index == 2) set ("timpani", -60.0f);
+            auto phrase = [] { std::vector<Ev> ev; chord (ev, 0.0, 1.5, { 48, 60, 64, 67 }, 100); chord (ev, 2.0, 1.5, { 53, 60, 65, 69 }, 90); return ev; };
+            auto rmsOf = [] (const Result& r, double from, double to)
+            {
+                auto s0 = (int) (from * rate), n = (int) ((to - from) * rate);
+                return db (juce::jmax (r.audio.getRMSLevel (0, s0, n), r.audio.getRMSLevel (1, s0, n)));
+            };
+            set ("revType", 0.0f);
+            set ("revMix", 0.0f);
+            wait (st, 8.0);
+            auto dry = render (st, phrase(), 9.0);
+            auto dryBody = rmsOf (dry, 0.0, 3.5), dryTail = rmsOf (dry, 5.5, 8.5);
+            writeWav (dry.audio, root.getChildFile ("renders").getChildFile ("reverb_dry_" + juce::String (pk.name).toLowerCase() + ".wav"));
+            for (int t = spacefx::SpaceReverb::bloom; t <= spacefx::SpaceReverb::cloud; ++t)
+            {
+                auto name = juce::String (pk.name) + " " + spacefx::SpaceReverb::typeNames[t];
+                set ("revType", (float) t);
+                set ("revMix", 0.5f);
+                set ("revDecay", 6.0f);
+                wait (st, 0.2);
+                auto r = render (st, phrase(), 9.0);
+                auto peak = r.audio.getMagnitude (0, r.audio.getNumSamples());
+                auto body = rmsOf (r, 0.0, 3.5), tail = rmsOf (r, 5.5, 8.5);
+                std::cout << "  " << name.paddedRight (' ', 18) << " peak " << juce::String (db (peak), 1) << " dB   played " << juce::String (body, 1)
+                          << " (dry " << juce::String (dryBody, 1) << ")   tail " << juce::String (tail, 1) << " (dry " << juce::String (dryTail, 1) << ")\n";
+                if (pk.index == 0)
+                    writeWav (r.audio, root.getChildFile ("renders").getChildFile ("reverb_" + spacefx::SpaceReverb::typeNames[t].toLowerCase() + ".wav"));
+                check (r.finite && peak < 1.2f, name + ": clean, no runaway");
+                check (tail > dryTail + 12.0f, name + ": adds a long tail (+" + juce::String (tail - dryTail, 1) + " dB)");
+                check (std::abs (body - dryBody) < 6.0f, name + ": level in line with the dry sound");
+                set ("revType", 0.0f);
+                set ("revMix", 0.0f);
+                wait (st, 0.5);
+            }
+            if (pk.index == 0)
+            {
+                set ("revType", (float) spacefx::SpaceReverb::shimmer);
+                set ("revMix", 1.0f);
+                set ("revDecay", 15.0f);
+                auto longOne = render (st, phrase(), 30.0);
+                check (longOne.finite && rmsOf (longOne, 25, 30) < rmsOf (longOne, 5, 10), "Keys Shimmer at 15 s decay and full mix still dies away");
+                set ("revType", 0.0f);
+                set ("revMix", 0.0f);
+                wait (st, 50.0);   // trails: the 15 s tail rings out on its own first
+                auto back = render (st, phrase(), 9.0);
+                check (std::abs (rmsOf (back, 5.5, 8.5) - dryTail) < 1.5f, "back to Classic: the ambient tail rings out, then is gone");
+
+                // Switching type while a chord sounds must not step the level (no click / dropout): compare the
+                // 40 ms on either side of each switch, Classic -> Bloom -> Shimmer -> Cloud -> Classic. The characters morph over
+                // ~60 ms, which moves the level up to ~2 dB; the old hard cut was ~8 dB.
+                set ("revMix", 0.5f);
+                set ("revDecay", 6.0f);
+                wait (st, 1.0);
+                float worst = 0;
+                juce::String worstAt;
+                std::vector<Ev> hold;
+                chord (hold, 0.0, 30.0, { 47, 59, 62, 66 }, 96);
+                auto before = render (st, hold, 1.5);
+                for (int t : { 1, 2, 3, 0 })
+                {
+                    set ("revType", (float) t);
+                    auto after = render (st, {}, 1.5);
+                    auto win = (int) (0.04 * rate);   // 40 ms: longer than a low note's cycle, shorter than any fade
+                    auto a = db (before.audio.getRMSLevel (0, before.audio.getNumSamples() - win, win));
+                    auto b = db (after.audio.getRMSLevel (0, 0, win));
+                    if (std::abs (b - a) > worst) { worst = std::abs (b - a); worstAt = spacefx::SpaceReverb::typeNames[t]; }
+                    before = std::move (after);
+                }
+                std::vector<Ev> release;
+                for (auto n : { 47, 59, 62, 66 }) release.push_back ({ 0.0, off (n) });
+                render (st, release, 0.1);
+                check (worst < 2.5f, "switching reverb type while playing never steps the level (worst "
+                                         + juce::String (worst, 2) + " dB, into " + worstAt + ")");
+                set ("revMix", 0.0f);
+                wait (st, 12.0);
+            }
+            st.getPack (pk.index).setCurrentProgram (0);
+        }
+        useShortKeys();
+        st.selectPack (0);
+    }
+
+    //==========================================================================
     std::cout << "\nSwitching + routing\n";
-    keys.setCurrentProgram (shortKeys);
+    useShortKeys();
     orchestra.setCurrentProgram (0);
     st.getPack (1).setCurrentProgram (0);
 
@@ -400,10 +621,11 @@ int main (int argc, char** argv)
     // Keys: the octave-down layer adds the C2 string under a played C3 (measured dry, so the compressor can't hide it).
     {
         for (int i = 0; i < keys.getNumPrograms(); ++i)
-            if (keys.getProgramName (i) == "Huge Grand + Pad") keys.setCurrentProgram (i);
+            if (keys.getProgramName (i) == "Soft Prayer Keys") keys.setCurrentProgram (i);
         auto set = [&] (const char* id, float v) { if (auto* p = keys.apvts.getParameter (id)) p->setValueNotifyingHost (p->convertTo0to1 (v)); };
         for (auto id : { "comp", "drive", "chorusMix", "delayMix", "revMix", "shimmer" }) set (id, 0.0f);
         set ("padLevel", -60.0f); // piano only
+        set ("hpf", 20.0f);       // the patch's low cut would sit right on the 65 Hz band we measure
         auto bandAt65 = [&]
         {
             wait (st, 4.0);
@@ -420,25 +642,27 @@ int main (int argc, char** argv)
         set ("pianoLow", 0.5f);
         auto layered = bandAt65();
         check (layered > plain + 6.0, "Keys: Low Octave adds the octave-down string (+" + juce::String (layered - plain, 1) + " dB at 65 Hz)");
-        keys.setCurrentProgram (shortKeys);
+        useShortKeys();
     }
 
     // Out of the box (KeyLab Essential mk3): wheel CC 114 sends 64 then 65 / 63 per click = patches,
     // arrow buttons CC 25 / 26 = packs.
-    st.selectPack (1);
+    st.selectPack (0);
+    keys.setCurrentProgram (0);
     render (st, { { 0.0, cc (114, 64) }, { 0.0, cc (114, 65) } }, 0.05);
     st.applyPendingPatchChange();
-    check (st.getPack (1).getCurrentProgram() == 1, "Arturia wheel click -> next Synth patch");
+    check (keys.getCurrentProgram() == 1, "Arturia wheel click -> next Keys patch");
     render (st, { { 0.0, cc (114, 64) }, { 0.0, cc (114, 63) }, { 0.1, cc (114, 64) }, { 0.1, cc (114, 63) } }, 0.2);
     st.applyPendingPatchChange();
-    check (st.getPack (1).getCurrentProgram() == st.getPack (1).getNumPrograms() - 1, "two clicks back wrap to the last patch");
-    check (st.getSelectedPack() == 1, "patch wheel doesn't change the pack");
+    check (keys.getCurrentProgram() == keys.getNumPrograms() - 1, "two clicks back wrap to the last patch");
+    check (st.getSelectedPack() == 0, "patch wheel doesn't change the pack");
     render (st, { { 0.0, cc (26, 127) }, { 0.1, cc (26, 0) } }, 0.2);
-    check (st.getSelectedPack() == 2, "Arturia CC 26 -> next pack (Orchestra)");
+    render (st, { { 0.0, cc (26, 127) }, { 0.1, cc (26, 0) } }, 0.2);
+    check (st.getSelectedPack() == 2, "Arturia CC 26 twice -> Orchestra");
     render (st, { { 0.0, cc (25, 127) }, { 0.1, cc (25, 0) } }, 0.2);
     render (st, { { 0.0, cc (25, 127) }, { 0.1, cc (25, 0) } }, 0.2);
     check (st.getSelectedPack() == 0, "Arturia CC 25 twice -> back to Keys");
-    st.getPack (1).setCurrentProgram (0);
+    useShortKeys();
 
     // Learning an Arturia wheel: its bare 64 must not make it look like a knob.
     st.startLearn (StationProcessor::patchWheel);
@@ -522,12 +746,16 @@ int main (int argc, char** argv)
     // State round trip keeps the selected pack and the packs' own presets.
     st.setRouting (StationProcessor::switchPacks);
     st.selectPack (2);
-    orchestra.setCurrentProgram (3);
+    keys.setCurrentProgram (3);
+    setKeys ("revType", (float) spacefx::SpaceReverb::cloud);
     juce::MemoryBlock state;
     st.getStateInformation (state);
     StationProcessor st2;
     st2.setStateInformation (state.getData(), (int) state.getSize());
-    check (st2.getSelectedPack() == 2 && st2.getPack (2).getCurrentProgram() == 3, "project state restores pack + orchestra preset");
+    check (st2.getSelectedPack() == 2 && st2.getPack (0).getCurrentProgram() == 3, "project state restores pack + Keys preset");
+    check ((int) dynamic_cast<keyspack::WorshipKeysProcessor&> (st2.getPack (0)).apvts.getRawParameterValue ("revType")->load() == spacefx::SpaceReverb::cloud,
+           "project state restores the Keys reverb type");
+    useShortKeys();
 
     //==========================================================================
     // Transpose pads: learned as ch 10 notes 40-47. Press = jump to the pad's transpose, press again = 0,
@@ -539,7 +767,7 @@ int main (int argc, char** argv)
         check (st.getPadSemitones (0) == 0 && st.getPadSemitones (1) == 1 && st.getPadSemitones (4) == 4 && st.getPadSemitones (7) == -3,
                "default pads: 0 / +1 / +2 / +3 / +4 / -1 / -2 / -3");
         st.selectPack (0);
-        keys.setCurrentProgram (shortKeys);
+        useShortKeys();
         wait (st, 6.0);
         st.startPadLearn (0, true);
         std::vector<Ev> learnEv;
@@ -581,8 +809,8 @@ int main (int argc, char** argv)
             }
             return std::sqrt (s1 * s1 + s2 * s2 - c * s1 * s2);
         };
-        for (int i = 0; i < keys.getNumPrograms(); ++i)
-            if (keys.getProgramName (i) == "Studio Grand (dry, open)") keys.setCurrentProgram (i);
+        useShortKeys();
+        setKeys ("revMix", 0.0f);
         st.setTranspose (0);
         wait (st, 1.0);
         auto plain = render (st, { { 0.0, on (69, 100) }, { 0.7, off (69) } }, 0.8);
@@ -594,7 +822,7 @@ int main (int argc, char** argv)
                "A4 at +12 sounds A5 (880/440 Hz: " + juce::String (ratio (plain), 1) + " -> " + juce::String (ratio (up12), 1) + " dB)");
 
         // Changing the transpose while a key is held: its note-off still finds the note (nothing hangs).
-        keys.setCurrentProgram (shortKeys);
+        useShortKeys();
         st.setTranspose (0);
         wait (st, 6.0);
         st.setTranspose (0);
@@ -605,36 +833,81 @@ int main (int argc, char** argv)
         st.setTranspose (0);
     }
 
+    // Easy page: 9 sliders, any knob on any slider, named profiles, restore default.
+    std::cout << "\nEasy sliders\n";
+    {
+        auto& lay = keys.easyLayout;
+        check (lay.getSlot (0) == "pianoLevel" && lay.getSlot (8) == "master" && lay.isDefault(), "Keys: 9 factory sliders");
+        lay.assign (3, "bellTone");
+        check (lay.getSlot (3) == "bellTone" && ! lay.isDefault(), "put Bells Tone on slider 4");
+        lay.saveProfile ("Sunday");
+        lay.assign (8, "revDecay");
+        check (lay.isModified(), "changing a slider marks the profile as changed");
+        lay.saveProfile ("Big room");
+        check (lay.getProfileNames().size() == 2 && lay.getCurrentProfile() == "Big room", "two profiles saved");
+        check (lay.loadProfile ("Sunday") && lay.getSlot (8) == "master" && lay.getSlot (3) == "bellTone", "load profile 'Sunday'");
+        lay.deleteProfile ("Big room");
+        check (lay.getProfileNames().size() == 1, "delete a profile");
+        lay.restoreDefaults();
+        check (lay.isDefault() && lay.getCurrentProfile().isEmpty(), "restore default");
+        lay.deleteProfile ("Sunday");
+    }
+
+    // Bells: a soft mallet, not a click. Bells only, dry: the first 2 ms stay well under the body of the note.
+    {
+        useShortKeys();
+        setKeys ("pianoLevel", -60.0f);
+        setKeys ("bellLevel", 0.0f);
+        setKeys ("revMix", 0.0f);
+        wait (st, 2.0);
+        auto r = render (st, { { 0.0, on (72, 127) }, { 1.0, off (72) } }, 1.5);
+        auto start = 0;
+        while (start < r.audio.getNumSamples() && std::abs (r.audio.getSample (0, start)) < 1.0e-5f) ++start;
+        auto onset = r.audio.getMagnitude (0, start, (int) (0.002 * rate));
+        auto body = r.audio.getMagnitude (0, start + (int) (0.02 * rate), (int) (0.05 * rate));
+        // high-frequency share: energy above ~5 kHz (one-pole difference) vs total, over the first 300 ms
+        double hi = 0, all = 0; float prev = 0;
+        for (int i = start; i < start + (int) (0.3 * rate); ++i) { auto x = r.audio.getSample (0, i); hi += (x - prev) * (x - prev); all += x * x; prev = x; }
+        auto brightness = 10.0 * std::log10 (hi / (all + 1e-12) + 1e-12);
+        std::cout << "  bell onset " << juce::String (db (onset), 1) << " dB, body " << juce::String (db (body), 1) << " dB, brightness "
+                  << juce::String (brightness, 1) << " dB\n";
+        check (r.finite && body > 0.01f && onset < body * 0.5f, "bells: soft strike (no click)");
+        // A pure sine at the bell's pitch (C6, an octave above the key) scores 20*log10 (2 sin (pi f / sr)) here.
+        auto sineRef = 20.0 * std::log10 (2.0 * std::sin (juce::MathConstants<double>::pi * 1046.5 / rate));
+        check (brightness - sineRef < 4.0, "bells: warm, close to a pure tone (+" + juce::String (brightness - sineRef, 1) + " dB of overtones)");
+        setKeys ("bellLevel", -60.0f);
+        useShortKeys();
+    }
+
     // Favorites: FAVORITES ONLY steps through just the favorites of the pack.
     std::cout << "\nFavorites\n";
     {
-        auto& synth = st.getPack (1);
-        for (auto i : { 2, 5, 9 }) st.toggleFavorite (1, i);
-        check (st.isFavorite (1, 5) && ! st.isFavorite (1, 4) && st.getFavoritePrograms (1).size() == 3, "3 Synth favorites");
+        for (auto i : { 1, 3 }) st.toggleFavorite (0, i);
+        check (st.isFavorite (0, 3) && ! st.isFavorite (0, 2) && st.getFavoritePrograms (0).size() == 2, "2 Keys favorites");
         st.setFavoritesOnly (true);
-        synth.setCurrentProgram (0);
+        keys.setCurrentProgram (0);
         juce::String path;
-        for (auto step : { 1, 1, 1, 1, -1 })
+        for (auto step : { 1, 1, 1, -1 })
         {
-            st.requestPatchStep (1, step);
-            path << synth.getCurrentProgram() << " ";
+            st.requestPatchStep (0, step);
+            path << keys.getCurrentProgram() << " ";
         }
-        check (path.trim() == "2 5 9 2 9", "favorites only: steps 2 5 9, wraps (" + path.trim() + ")");
-        synth.setCurrentProgram (6);
-        st.requestPatchStep (1, 1);
-        auto upFrom6 = synth.getCurrentProgram();
-        synth.setCurrentProgram (6);
-        st.requestPatchStep (1, -1);
-        check (upFrom6 == 9 && synth.getCurrentProgram() == 5, "from a non-favorite: next / previous land on the nearest favorite");
-        st.requestPatchStep (0, 1); // Keys has no favorites: steps every patch
-        check (keys.getCurrentProgram() == shortKeys + 1, "a pack with no favorites still steps every patch");
+        check (path.trim() == "1 3 1 3", "favorites only: steps 1 3, wraps (" + path.trim() + ")");
+        keys.setCurrentProgram (2);
+        st.requestPatchStep (0, 1);
+        auto upFrom2 = keys.getCurrentProgram();
+        keys.setCurrentProgram (2);
+        st.requestPatchStep (0, -1);
+        check (upFrom2 == 3 && keys.getCurrentProgram() == 1, "from a non-favorite: next / previous land on the nearest favorite");
+        st.requestPatchStep (2, 1); // Orchestra has no favorites and a single patch: stays put
+        check (orchestra.getCurrentProgram() == 0, "a one-patch pack stays on its patch");
         st.setFavoritesOnly (false);
-        synth.setCurrentProgram (9);
-        st.requestPatchStep (1, 1);
-        check (synth.getCurrentProgram() == 10, "favorites only off: every patch again");
-        for (auto i : { 2, 5, 9 }) st.toggleFavorite (1, i);
-        check (st.getFavoritePrograms (1).isEmpty(), "un-favorite");
-        synth.setCurrentProgram (0);
+        keys.setCurrentProgram (3);
+        st.requestPatchStep (0, 1);
+        check (keys.getCurrentProgram() == 4, "favorites only off: every patch again");
+        for (auto i : { 1, 3 }) st.toggleFavorite (0, i);
+        check (st.getFavoritePrograms (0).isEmpty(), "un-favorite");
+        useShortKeys();
     }
 
     //==========================================================================
@@ -648,7 +921,8 @@ int main (int argc, char** argv)
     st.setPackDevice (0, keylab);
     st.setPackDevice (1, other);
     st.setPackDevice (2, third);
-    for (int p = 0; p < StationProcessor::numPacks; ++p) st.getPack (p).setCurrentProgram (p == 0 ? shortKeys : 0);
+    for (int p = 1; p < StationProcessor::numPacks; ++p) st.getPack (p).setCurrentProgram (0);
+    useShortKeys();
     st.selectPack (1);   // Synth on screen
     wait (st, 8.0);      // the Synth's long shimmer tails from the tests above must die away
     auto fromDevice = [&] (const juce::String& dev, std::vector<juce::MidiMessage> msgs, double seconds)

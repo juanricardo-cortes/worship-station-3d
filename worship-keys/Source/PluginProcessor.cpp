@@ -100,6 +100,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout WorshipKeysProcessor::create
     add ("revPreDelay", "Pre-Delay", Range (0, 250, 1), 30, "ms");
     add ("revTone", "Reverb Tone", skewed (1000, 12000, 5000), 6000, "Hz");
     add ("shimmer", "Shimmer", Range (0, 1), 0.0f);
+    p.push_back (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "revType", 1 }, "Reverb Type", spacefx::SpaceReverb::typeNames, 0));
     add ("master", "Master", Range (-24, 6, 0.1f), 0, "dB");
 
     // Which sampled piano plays, and an optional second piano stacked on top.
@@ -198,6 +199,7 @@ void WorshipKeysProcessor::readParams (EngineParams& e, fx::Params& f)
     f.revPreDelayMs = param ("revPreDelay");
     f.revToneHz = param ("revTone");
     f.shimmer = param ("shimmer");
+    f.revType = (int) std::lround (param ("revType"));
     f.bodyDb = param ("body");
     f.width = param ("width");
     f.bloom = param ("bloom");

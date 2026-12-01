@@ -78,10 +78,25 @@ AnthemSynthEditor::AnthemSynthEditor (AnthemSynthProcessor& p)
     viewport.setViewedComponent (&fullPage, false);
     viewport.setScrollBarsShown (false, false, true, false);
     addChildComponent (viewport);
-    easyPage.onPaint = [this] (juce::Graphics& g) { paintEasyPage (g); };
-    addChildComponent (easyPage);
     addChildComponent (stageView);
     buildStage();
+
+    // The Easy page: 9 sliders; tap a slider's name (or right-click any knob) to choose what it controls.
+    easyslots::Hooks easyHooks;
+    easyHooks.accent = colours::cyan;
+    easyHooks.setupSlider = [this] (juce::Slider& sl, const juce::String& id)
+    {
+        auto* param = proc.apvts.getParameter (id);
+        sl.setDoubleClickReturnValue (true, param->convertFrom0to1 (param->getDefaultValue()));
+        sl.textFromValueFunction = synthValueText (param, id);
+        sl.updateText();
+    };
+    easyHooks.rightClick = [this] (const juce::String& id) { showKnobMenu (id); };
+    easyHooks.isLearning = [this] (const juce::String& id) { return proc.midiLearn.isLearning (id); };
+    easyHooks.mappedCC = [this] (const juce::String& id) { return proc.midiLearn.getMappedCC (id); };
+    easyHooks.toggleLearn = [this] (const juce::String& id) { toggleLearn (id); };
+    easyPage = std::make_unique<easyslots::Page> (proc.apvts, proc.easyLayout, catalogue, std::move (easyHooks));
+    addChildComponent (*easyPage);
 
     auto* oscA = addSection ("OSC A", cyan, { addChoice ("oscAWave", "Wave"), addKnob ("oscAOct", "Octave"),
                                               addKnob ("detune", "Detune"), addKnob ("oscALevel", "Level") });
@@ -108,16 +123,6 @@ AnthemSynthEditor::AnthemSynthEditor (AnthemSynthProcessor& p)
 
     wideRows = { { oscA, oscB, mix, filter }, { fenv, aenv, lfo, voice }, { motion, arp, tone, chorus, delay, reverb, master } };
     compactRows = { { oscA, oscB }, { mix, filter }, { fenv, aenv }, { lfo, voice }, { motion, arp, tone }, { chorus, delay }, { reverb, master } };
-
-    // The Easy page: the big moves you make on a preset mid-song.
-    addEasyKnob ("cutoff", "BRIGHTNESS", violet);
-    addEasyKnob ("aAtk", "ATTACK", violet);
-    addEasyKnob ("aRel", "RELEASE", violet);
-    addEasyKnob ("motionDepth", "MOTION", magenta);
-    addEasyKnob ("chorusMix", "CHORUS", amber);
-    addEasyKnob ("delayMix", "DELAY", amber);
-    addEasyKnob ("revMix", "REVERB", amber);
-    addEasyKnob ("master", "VOLUME", cyan);
 
     for (int i = 0; i < proc.getNumPrograms(); ++i)
         presetBox.addItem (proc.getProgramName (i), i + 1);
@@ -187,7 +192,7 @@ std::unique_ptr<AnthemSynthEditor::Control> AnthemSynthEditor::makeKnob (const j
     c->label = label;
     auto* param = proc.apvts.getParameter (id);
     c->slider = std::make_unique<midilearn::Slider> (juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::TextBoxBelow);
-    c->slider->onRightClick = [this, id] { midilearn::showMenu (proc.midiLearn, proc.apvts, id, *this); };
+    c->slider->onRightClick = [this, id] { showKnobMenu (id); };
     if (big)
         c->slider->getProperties().set ("big", true);
     parent.addAndMakeVisible (*c->slider);   // pick up the look-and-feel before the value box is built
@@ -225,17 +230,6 @@ AnthemSynthEditor::Control* AnthemSynthEditor::addKnob (const juce::String& id, 
     return controls.back().get();
 }
 
-void AnthemSynthEditor::addEasyKnob (const juce::String& id, const juce::String& label, juce::Colour accent)
-{
-    auto c = makeKnob (id, label, easyPage, true);
-    c->slider->getProperties().set ("accent", (juce::int64) accent.getARGB());
-    c->learnButton = std::make_unique<juce::TextButton> ("LEARN");
-    c->learnButton->setTooltip ("Click, then turn a knob or move a slider on your MIDI controller");
-    c->learnButton->onClick = [this, id] { toggleLearn (id); };
-    easyPage.addAndMakeVisible (*c->learnButton);
-    easyKnobs.push_back (std::move (c));
-}
-
 AnthemSynthEditor::Control* AnthemSynthEditor::addChoice (const juce::String& id, const juce::String& label)
 {
     auto c = std::make_unique<Control>();
@@ -260,7 +254,7 @@ void AnthemSynthEditor::setView (int view)
     mixerButton.setToggleState (view == 2, juce::dontSendNotification);
     stageView.closePanel();
     stageView.setVisible (view == 0);
-    easyPage.setVisible (view == 1);
+    if (easyPage != nullptr) easyPage->setVisible (view == 1);
     viewport.setVisible (view == 2);   // every control, section by section
     resized();
 }
@@ -298,7 +292,7 @@ void AnthemSynthEditor::buildStage()
         { "DELAY", stageart::green, { P { "delayMix", "Mix" }, P { "delayFeedback", "Repeats" } },
           { { "DELAY", { { "delayMix", "Mix" }, { "delayFeedback", "Repeats" }, { "delayTime", "Time" } } } }, any ({ "delayMix" }) },
         { "SHIMMER", stageart::blue, { P { "revMix", "Mix" }, P { "shimmer", "Shimmer" } },
-          { { "SHIMMER REVERB", { { "revMix", "Mix" }, { "revDecay", "Decay" }, { "revSize", "Size" }, { "revTone", "Tone" }, { "shimmer", "Shimmer" } } } },
+          { { "SHIMMER REVERB", { { "revType", "Type" }, { "revMix", "Mix" }, { "revDecay", "Decay" }, { "revSize", "Size" }, { "revTone", "Tone" }, { "shimmer", "Shimmer" } } } },
           any ({ "revMix" }) },
         { "MASTER", stageart::black, { P { "master", "Volume" } }, { { "MASTER", { { "bpm", "Tempo" }, { "master", "Level" } } } }, nullptr },
     };
@@ -311,10 +305,19 @@ void AnthemSynthEditor::buildStage()
         sl.textFromValueFunction = synthValueText (param, id);
         sl.updateText();
     };
-    hooks.rightClick = [this] (const juce::String& id) { midilearn::showMenu (proc.midiLearn, proc.apvts, id, *this); };
+    hooks.rightClick = [this] (const juce::String& id) { showKnobMenu (id); };
+    catalogue = pedals;
     stageView.setup (s, std::move (pedals), hooks, stage::Hero::synth);
     stageView.setLive (std::make_unique<stage::ScopeLayer> ([this] (float* dest) { proc.copyScope (dest); }, AnthemSynthProcessor::scopeSize,
                                                          colours::cyan, colours::violet));   // what the synth is playing, live
+}
+
+void AnthemSynthEditor::showKnobMenu (const juce::String& paramId)
+{
+    midilearn::showMenu (proc.midiLearn, proc.apvts, paramId, *this, [this, paramId] (juce::PopupMenu& m)
+    {
+        easyslots::addAssignMenu (m, proc.easyLayout, catalogue, proc.apvts, paramId);
+    });
 }
 
 void AnthemSynthEditor::toggleLearn (const juce::String& paramId)
@@ -336,22 +339,6 @@ void AnthemSynthEditor::timerCallback()
 {
     // MIDI learn: save a new mapping, and repaint the CC readouts when one changes (blinking while learning).
     proc.midiLearn.saveIfChanged();
-    juce::StringArray easyIds;
-    for (auto& c : easyKnobs)
-    {
-        easyIds.add (c->paramId);
-        auto learning = proc.midiLearn.isLearning (c->paramId);
-        c->learnButton->setToggleState (learning, juce::dontSendNotification);
-        c->learnButton->setButtonText (learning ? "TURN A KNOB" : "LEARN");
-    }
-    auto sig = proc.midiLearn.signature (easyIds);
-    if (sig != shownMidi || proc.midiLearn.isAnyLearning())
-    {
-        shownMidi = sig;
-        ++blink;
-        easyPage.repaint();
-    }
-
     if (proc.getCurrentProgram() != shownProgram)
     {
         shownProgram = proc.getCurrentProgram();
@@ -473,34 +460,6 @@ void AnthemSynthEditor::paintFullPage (juce::Graphics& g)
     });
 }
 
-void AnthemSynthEditor::paintEasyPage (juce::Graphics& g)
-{
-    easyBackground.draw (g, easyPage.getLocalBounds(), [this] (juce::Graphics& bg, juce::Rectangle<float>)
-    {
-        for (auto& c : easyKnobs)
-        {
-            auto accent = juce::Colour ((juce::uint32) (juce::int64) c->slider->getProperties()["accent"]);
-            hw::drawPlate (bg, c->bounds.toFloat(), colours::plate, accent, {}, 8.0f, ! compact);
-            bg.setFont (juce::Font (juce::FontOptions (compact ? 13.0f : 16.0f, juce::Font::bold)).withExtraKerningFactor (0.05f));
-            bg.setColour (colours::text);
-            bg.drawText (c->label, c->bounds.reduced (4, 6).removeFromTop (compact ? 18 : 24), juce::Justification::centred);
-        }
-    });
-
-    // CC readouts change at run time, so they're drawn over the cached plates.
-    auto learnOn = (blink / 8) % 2 == 0;
-    g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
-    for (auto& c : easyKnobs)
-    {
-        auto learning = proc.midiLearn.isLearning (c->paramId);
-        auto mapped = proc.midiLearn.getMappedCC (c->paramId) >= 0;
-        auto accent = juce::Colour ((juce::uint32) (juce::int64) c->slider->getProperties()["accent"]);
-        g.setColour (learning ? (learnOn ? accent : colours::dim) : mapped ? accent.brighter (0.3f) : colours::dim);
-        g.drawText (midilearn::describe (proc.midiLearn, c->paramId), c->bounds.getX(), c->learnButton->getY() - 16,
-                    c->bounds.getWidth(), 14, juce::Justification::centred);
-    }
-}
-
 void AnthemSynthEditor::layoutRow (std::vector<Section*> row, juce::Rectangle<int> area)
 {
     auto weight = [] (const Control* c) { return c->combo != nullptr ? 1.7f : 1.0f; };
@@ -528,30 +487,6 @@ void AnthemSynthEditor::layoutRow (std::vector<Section*> row, juce::Rectangle<in
             else
                 c->combo->setBounds (r.withSizeKeepingCentre (juce::jmin (r.getWidth() - 4, 112), 28));
         }
-    }
-}
-
-void AnthemSynthEditor::layoutEasy()
-{
-    // Two rows of four, or one row of eight on a very wide, short window.
-    auto area = easyPage.getLocalBounds();
-    const int n = (int) easyKnobs.size(), gap = compact ? 6 : 10;
-    const int rows = area.getWidth() > area.getHeight() * 3 ? 1 : 2, perRow = (n + rows - 1) / rows;
-    auto rowH = (area.getHeight() - gap * (rows - 1)) / rows;
-    for (int i = 0; i < n; ++i)
-    {
-        auto& c = *easyKnobs[(size_t) i];
-        auto row = i / perRow, col = i % perRow;
-        auto w = (area.getWidth() - gap * (perRow - 1)) / perRow;
-        c.bounds = { area.getX() + col * (w + gap), area.getY() + row * (rowH + gap), w, rowH };
-
-        auto r = c.bounds.reduced (6);
-        r.removeFromTop (compact ? 20 : 28);
-        auto buttonRow = r.removeFromBottom (compact ? 20 : 26);
-        c.learnButton->setBounds (buttonRow.withSizeKeepingCentre (juce::jmin (buttonRow.getWidth(), 120), buttonRow.getHeight()));
-        r.removeFromBottom (16); // CC readout
-        auto size = juce::jmin (r.getWidth(), r.getHeight() - 22, 190);
-        c.slider->setBounds (r.withSizeKeepingCentre (r.getWidth(), size + 22));
     }
 }
 
@@ -605,9 +540,8 @@ void AnthemSynthEditor::resized()
             area.removeFromBottom (10);
     }
 
-    easyPage.setBounds (area);
+    if (easyPage != nullptr) easyPage->setBounds (area);
     stageView.setBounds (area);
-    layoutEasy();
 
     // Big screens fit everything in 3 rows; small ones get 7 shorter rows that scroll.
     auto& rows = compact ? compactRows : wideRows;
@@ -626,6 +560,5 @@ void AnthemSynthEditor::resized()
 
     background.invalidate();
     fullBackground.invalidate();
-    easyBackground.invalidate();
     repaint();
 }

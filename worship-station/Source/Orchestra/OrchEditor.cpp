@@ -81,6 +81,21 @@ OrchestraEditor::OrchestraEditor (OrchestraProcessor& p)
     addChildComponent (stageView);
     buildStage();
 
+    // The Easy page: 9 sliders; tap a slider's name (or right-click any knob) to choose what it controls.
+    easyslots::Hooks easyHooks;
+    easyHooks.accent = colours::gold;
+    easyHooks.setupSlider = [this] (juce::Slider& sl, const juce::String& id)
+    {
+        auto* param = proc.apvts.getParameter (id);
+        sl.setDoubleClickReturnValue (true, param->convertFrom0to1 (param->getDefaultValue()));
+    };
+    easyHooks.rightClick = [this] (const juce::String& id) { showKnobMenu (id); };
+    easyHooks.isLearning = [this] (const juce::String& id) { return proc.midiLearn.isLearning (id); };
+    easyHooks.mappedCC = [this] (const juce::String& id) { return proc.midiLearn.getMappedCC (id); };
+    easyHooks.toggleLearn = [this] (const juce::String& id) { toggleLearn (id); };
+    easySliders = std::make_unique<easyslots::Page> (proc.apvts, proc.easyLayout, catalogue, std::move (easyHooks));
+    easyPage.addAndMakeVisible (*easySliders);
+
     for (auto [id, label] : { std::pair { "strings", "STRINGS" }, { "brass", "BRASS" }, { "lowEnd", "LOW END" }, { "timpani", "TIMPANI" },
                               { "hits", "CYMBALS" }, { "octUp", "OCT UP" }, { "octDown", "OCT DOWN" }, { "ensemble", "SIZE" } })
         faders.push_back (&addSlider (id, label, true, fullPage));
@@ -96,18 +111,6 @@ OrchestraEditor::OrchestraEditor (OrchestraProcessor& p)
         mixKnobs.push_back (&addSlider (id, label, false, fullPage));
     mixKnobs.push_back (&addChoice ("delayTime", "DLY TIME"));
     mixKnobs.push_back (&addSlider ("master", "MASTER", false, fullPage));
-
-    // The Easy page: section levels, swell, hall and master on big faders.
-    for (auto [id, label] : { std::pair { "strings", "STRINGS" }, { "brass", "BRASS" }, { "lowEnd", "LOW END" }, { "timpani", "TIMPANI" },
-                              { "hits", "CYMBALS" }, { "susAttack", "SWELL" }, { "revMix", "HALL" }, { "master", "MASTER" } })
-    {
-        auto& c = addSlider (id, label, true, easyPage);
-        c.learnButton = std::make_unique<juce::TextButton> ("LEARN");
-        c.learnButton->setTooltip ("Click, then move a slider or knob on your MIDI controller");
-        c.learnButton->onClick = [this, pid = c.paramId] { toggleLearn (pid); };
-        easyPage.addAndMakeVisible (*c.learnButton);
-        easyFaders.push_back (&c);
-    }
 
     static const char* articNames[] = { "STABS", "SUSTAIN", "STAB + HOLD", "MARCATO" };
     for (int i = 0; i < 4; ++i)
@@ -172,7 +175,7 @@ OrchestraEditor::Control& OrchestraEditor::addSlider (const juce::String& id, co
     c->label = label;
     c->slider = std::make_unique<midilearn::Slider> (fader ? juce::Slider::LinearVertical : juce::Slider::RotaryHorizontalVerticalDrag,
                                                      juce::Slider::TextBoxBelow);
-    c->slider->onRightClick = [this, id] { midilearn::showMenu (proc.midiLearn, proc.apvts, id, *this); };
+    c->slider->onRightClick = [this, id] { showKnobMenu (id); };
     parent.addAndMakeVisible (*c->slider);   // pick up our look-and-feel before the value box is built
     c->slider->setTextBoxStyle (juce::Slider::TextBoxBelow, false, 80, 16);
     c->slider->setRotaryParameters (juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
@@ -251,7 +254,7 @@ void OrchestraEditor::buildStage()
         { "DELAY", stageart::teal, { P { "delayMix", "Mix" }, P { "delayFeedback", "Repeats" } },
           { { "DELAY", { { "delayMix", "Mix" }, { "delayFeedback", "Repeats" }, { "delayTime", "Time" } } } }, stage::above (s, "delayMix", 0.001f) },
         { "HALL", stageart::blue, { P { "revMix", "Mix" }, P { "revDecay", "Decay" } },
-          { { "HALL", { { "revMix", "Mix" }, { "revDecay", "Decay" }, { "revSize", "Size" }, { "revPreDelay", "Pre-Delay" }, { "revTone", "Tone" } } } },
+          { { "HALL", { { "revType", "Type" }, { "revMix", "Mix" }, { "revDecay", "Decay" }, { "revSize", "Size" }, { "revPreDelay", "Pre-Delay" }, { "revTone", "Tone" } } } },
           stage::above (s, "revMix", 0.001f) },
         { "MASTER", stageart::white, { P { "master", "Volume" } }, { { "OUTPUT", { { "master", "Master" } } } }, nullptr },
     };
@@ -262,10 +265,19 @@ void OrchestraEditor::buildStage()
         auto* param = proc.apvts.getParameter (id);
         sl.setDoubleClickReturnValue (true, param->convertFrom0to1 (param->getDefaultValue()));
     };
-    hooks.rightClick = [this] (const juce::String& id) { midilearn::showMenu (proc.midiLearn, proc.apvts, id, *this); };
+    hooks.rightClick = [this] (const juce::String& id) { showKnobMenu (id); };
     articStrip.onPaint = nullptr;
+    catalogue = pedals;
     stageView.setup (s, std::move (pedals), hooks, stage::Hero::orchestra, &articStrip);
     stageView.setLive (std::make_unique<stage::OrchestraLayer> ([this] (int section) { return proc.takeBusPeak (section); }));
+}
+
+void OrchestraEditor::showKnobMenu (const juce::String& paramId)
+{
+    midilearn::showMenu (proc.midiLearn, proc.apvts, paramId, *this, [this, paramId] (juce::PopupMenu& m)
+    {
+        easyslots::addAssignMenu (m, proc.easyLayout, catalogue, proc.apvts, paramId);
+    });
 }
 
 void OrchestraEditor::toggleLearn (const juce::String& paramId)
@@ -281,22 +293,6 @@ void OrchestraEditor::timerCallback()
 {
     // MIDI learn: save a new mapping, and repaint the CC readouts when one changes (blinking while learning).
     proc.midiLearn.saveIfChanged();
-    juce::StringArray easyIds;
-    for (auto* c : easyFaders)
-    {
-        easyIds.add (c->paramId);
-        auto learning = proc.midiLearn.isLearning (c->paramId);
-        c->learnButton->setToggleState (learning, juce::dontSendNotification);
-        c->learnButton->setButtonText (learning ? "MOVE SLIDER" : "LEARN");
-    }
-    auto sig = proc.midiLearn.signature (easyIds);
-    if (sig != shownMidi || proc.midiLearn.isAnyLearning())
-    {
-        shownMidi = sig;
-        ++blink;
-        easyPage.repaint();
-    }
-
     if (proc.getCurrentProgram() != shownProgram)
     {
         shownProgram = proc.getCurrentProgram();
@@ -386,31 +382,8 @@ void OrchestraEditor::paintEasyPage (juce::Graphics& g)
 {
     easyBackground.draw (g, easyPage.getLocalBounds(), [this] (juce::Graphics& bg, juce::Rectangle<float>)
     {
-        auto plate = juce::Colour (0xff26272a);
-        hw::drawPlate (bg, easyArticArea.toFloat(), plate, colours::gold, {}, 8.0f, false);
-        for (auto* c : easyFaders)
-        {
-            auto cell = c->slider->getBounds().expanded (4, 0).withTop (easyArticArea.getBottom() + (compact ? 6 : 10))
-                                  .withBottom (easyPage.getHeight());
-            hw::drawPlate (bg, cell.toFloat(), plate, colours::gold, {}, 8.0f, false);
-            bg.setFont (juce::Font (juce::FontOptions (compact ? 13.0f : 16.0f, juce::Font::bold)));
-            bg.setColour (colours::text);
-            bg.drawText (c->label, cell.reduced (2, 4).removeFromTop (compact ? 18 : 26), juce::Justification::centred);
-        }
+        hw::drawPlate (bg, easyArticArea.toFloat(), juce::Colour (0xff26272a), colours::gold, {}, 8.0f, false);
     });
-
-    // CC readouts change at run time, so they're drawn over the cached plates.
-    auto learnOn = (blink / 4) % 2 == 0;
-    g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
-    for (auto* c : easyFaders)
-    {
-        auto learning = proc.midiLearn.isLearning (c->paramId);
-        auto mapped = proc.midiLearn.getMappedCC (c->paramId) >= 0;
-        g.setColour (learning ? (learnOn ? colours::gold : colours::dim) : mapped ? colours::gold.brighter (0.3f) : colours::dim);
-        auto b = c->learnButton->getBounds();
-        g.drawText (midilearn::describe (proc.midiLearn, c->paramId), b.getX() - 10, b.getY() - 16, b.getWidth() + 20, 14,
-                    juce::Justification::centred);
-    }
 }
 
 void OrchestraEditor::placeRow (std::vector<Control*>& row, juce::Rectangle<int> area, int labelH)
@@ -503,20 +476,8 @@ void OrchestraEditor::layoutEasyPage()
         b.setBounds (buttons.removeFromLeft (bw).reduced (4, 0));
     area.removeFromTop (compact ? 6 : 10);
 
-    const int gap = compact ? 6 : 10, n = (int) easyFaders.size();
-    auto w = (area.getWidth() - gap * (n - 1)) / n;
-    for (auto* c : easyFaders)
-    {
-        auto cell = area.removeFromLeft (w).reduced (4, 0);
-        area.removeFromLeft (gap);
-        cell.removeFromTop (compact ? 20 : 30);
-        cell.removeFromBottom (6);
-        auto buttonRow = cell.removeFromBottom (compact ? 20 : 24);
-        c->learnButton->setBounds (buttonRow.withSizeKeepingCentre (juce::jmin (buttonRow.getWidth(), 110), buttonRow.getHeight()));
-        cell.removeFromBottom (16); // CC readout
-        c->slider->setTextBoxStyle (juce::Slider::TextBoxBelow, false, juce::jmin (80, cell.getWidth()), compact ? 16 : 20);
-        c->slider->setBounds (cell);
-    }
+    if (easySliders != nullptr)
+        easySliders->setBounds (area);
 }
 
 void OrchestraEditor::resized()

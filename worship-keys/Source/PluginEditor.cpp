@@ -120,27 +120,30 @@ WorshipKeysEditor::WorshipKeysEditor (WorshipKeysProcessor& p)
     wideRows = { { piano, ep }, { pad, stack, dyn }, { eq, grand }, { mod, bells, rev, out } };
     compactRows = { { piano }, { ep }, { pad }, { grand }, { eq, dyn }, { mod }, { bells, stack, out }, { rev } };
 
-    // The Easy page: the handful of things you reach for mid-song.
-    addFader ("pianoLevel", "PIANO");
-    addFader ("epLevel", "E.PIANO");
-    addFader ("padLevel", "PAD");
-    addFader ("bellLevel", "BELLS");
-    addFader ("pianoTone", "TONE");
-    addFader ("revMix", "REVERB");
-    addFader ("hallMix", "HALL");
-    addFader ("depth", "DEPTH");
-    addFader ("delayMix", "DELAY");
-    addFader ("master", "MASTER");
-
     panel.onPaint = [this] (juce::Graphics& g) { paintSections (g); };
     viewport.setViewedComponent (&panel, false);
     viewport.setScrollBarsShown (false, false, true, false);
     addChildComponent (viewport);
 
-    easyPanel.onPaint = [this] (juce::Graphics& g) { paintEasy (g); };
-    addChildComponent (easyPanel);
     addChildComponent (stageView);
     buildStage();
+
+    // The Easy page: 9 sliders; tap a slider's name (or right-click any knob) to choose what it controls.
+    easyslots::Hooks easyHooks;
+    easyHooks.accent = colours::arc;
+    easyHooks.setupSlider = [this] (juce::Slider& sl, const juce::String& id)
+    {
+        auto* param = proc.apvts.getParameter (id);
+        sl.setDoubleClickReturnValue (true, param->convertFrom0to1 (param->getDefaultValue()));
+        sl.textFromValueFunction = valueFormatter (param->getLabel(), id);
+        sl.updateText();
+    };
+    easyHooks.rightClick = [this] (const juce::String& id) { showMidiMenu (id); };
+    easyHooks.isLearning = [this] (const juce::String& id) { return proc.isLearning (id); };
+    easyHooks.mappedCC = [this] (const juce::String& id) { return proc.getMappedCC (id); };
+    easyHooks.toggleLearn = [this] (const juce::String& id) { toggleLearn (id); };
+    easyPage = std::make_unique<easyslots::Page> (proc.apvts, proc.easyLayout, catalogue, std::move (easyHooks));
+    addChildComponent (*easyPage);
 
     for (int i = 0; i < proc.getNumPrograms(); ++i)
         presetBox.addItem (proc.getProgramName (i), i + 1);
@@ -218,24 +221,6 @@ WorshipKeysEditor::Control* WorshipKeysEditor::addKnob (const juce::String& id, 
     return controls.back().get();
 }
 
-WorshipKeysEditor::Control* WorshipKeysEditor::addFader (const juce::String& id, const juce::String& label)
-{
-    auto c = std::make_unique<Control>();
-    c->paramId = id;
-    c->label = label;
-    c->slider = std::make_unique<LearnSlider> (juce::Slider::LinearVertical, juce::Slider::TextBoxBelow);
-    c->slider->setTextBoxStyle (juce::Slider::TextBoxBelow, false, 80, 20);
-    setupSlider (*c, easyPanel);
-
-    c->learnButton = std::make_unique<juce::TextButton> ("LEARN");
-    c->learnButton->setTooltip ("Click, then move a slider or knob on your MIDI controller");
-    c->learnButton->onClick = [this, id] { toggleLearn (id); };
-    easyPanel.addAndMakeVisible (*c->learnButton);
-
-    faders.push_back (std::move (c));
-    return faders.back().get();
-}
-
 WorshipKeysEditor::Control* WorshipKeysEditor::addChoice (const juce::String& id, const juce::String& label, const juce::StringArray& items, int firstItemId)
 {
     auto c = std::make_unique<Control>();
@@ -273,6 +258,7 @@ void WorshipKeysEditor::showMidiMenu (const juce::String& paramId)
                false, [this, paramId] { proc.clearMidiMapping (paramId); });
     m.addSeparator();
     m.addItem ("Clear ALL MIDI mappings", [this] { proc.clearAllMidiMappings(); });
+    easyslots::addAssignMenu (m, proc.easyLayout, catalogue, proc.apvts, paramId);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition());
 }
 
@@ -285,7 +271,7 @@ void WorshipKeysEditor::setView (int view)
     mixerButton.setToggleState (view == 2, juce::dontSendNotification);
     stageView.closePanel();
     stageView.setVisible (view == 0);
-    easyPanel.setVisible (view == 1);
+    if (easyPage != nullptr) easyPage->setVisible (view == 1);
     viewport.setVisible (view == 2);   // every control, section by section
     resized();
 }
@@ -324,7 +310,7 @@ void WorshipKeysEditor::buildStage()
           { { "CHORUS / DELAY", { { "chorusMix", "Chorus" }, { "chorusRate", "Rate" }, { "delayMix", "Delay" }, { "delayFeedback", "Repeats" },
                                   { "delayTime", "Time" } } } }, any ({ "chorusMix", "delayMix" }) },
         { "REVERB", stageart::blue, { P { "revMix", "Mix" }, P { "revDecay", "Decay" } },
-          { { "REVERB", { { "revMix", "Mix" }, { "revDecay", "Decay" }, { "revSize", "Size" }, { "revPreDelay", "Pre-Delay" },
+          { { "REVERB", { { "revType", "Type" }, { "revMix", "Mix" }, { "revDecay", "Decay" }, { "revSize", "Size" }, { "revPreDelay", "Pre-Delay" },
                           { "revTone", "Tone" }, { "shimmer", "Shimmer" } } } }, any ({ "revMix" }) },
         { "MASTER", stageart::white, { P { "master", "Volume" } }, { { "OUTPUT", { { "master", "Master" } } } }, nullptr },
     };
@@ -338,6 +324,7 @@ void WorshipKeysEditor::buildStage()
         sl.updateText();
     };
     hooks.rightClick = [this] (const juce::String& id) { showMidiMenu (id); };
+    catalogue = pedals;
     stageView.setup (s, std::move (pedals), hooks, stage::Hero::piano);
     stageView.setLive (std::make_unique<stage::PianoLayer> (proc.keyboardState));   // the keys move as you play
 }
@@ -358,7 +345,6 @@ juce::String WorshipKeysEditor::midiSignature() const
             sig << c.paramId << proc.getMappedCC (c.paramId) << (proc.isLearning (c.paramId) ? "L" : "") << ";";
     };
     for (auto& c : controls) add (*c);
-    for (auto& c : faders) add (*c);
     return sig;
 }
 
@@ -374,13 +360,6 @@ void WorshipKeysEditor::timerCallback()
     stageView.setTitle (proc.getProgramName (shownProgram), "Worship Keys");
     stageView.refresh();
 
-    for (auto& f : faders)
-    {
-        auto learning = proc.isLearning (f->paramId);
-        f->learnButton->setToggleState (learning, juce::dontSendNotification);
-        f->learnButton->setButtonText (learning ? "MOVE SLIDER" : "LEARN");
-    }
-
     // Repaint the labels when a mapping changes, and keep the "learning" label blinking.
     auto sig = midiSignature();
     if (sig != shownMidi || proc.isAnyLearning())
@@ -388,7 +367,6 @@ void WorshipKeysEditor::timerCallback()
         shownMidi = sig;
         ++blink;
         panel.repaint();
-        easyPanel.repaint();
     }
 }
 
@@ -449,27 +427,6 @@ void WorshipKeysEditor::paintSections (juce::Graphics& g)
     }
 }
 
-void WorshipKeysEditor::paintEasy (juce::Graphics& g)
-{
-    auto learnOn = (blink / 4) % 2 == 0;
-    for (auto& f : faders)
-    {
-        hw::drawPlate (g, f->bounds.toFloat(), colours::plate, colours::arc, {}, 8.0f, ! compact);
-
-        auto r = f->bounds.reduced (6);
-        g.setColour (colours::text);
-        g.setFont (juce::Font (juce::FontOptions (compact ? 13.0f : 16.0f, juce::Font::bold)));
-        g.drawText (f->label, r.removeFromTop (compact ? 18 : 26), juce::Justification::centred);
-
-        auto learning = proc.isLearning (f->paramId);
-        auto cc = proc.getMappedCC (f->paramId);
-        g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
-        g.setColour (learning ? (learnOn ? colours::arc : colours::dim) : cc >= 0 ? colours::arc.brighter (0.4f) : colours::dim);
-        auto ccText = learning ? juce::String ("waiting for MIDI...") : cc >= 0 ? "CC " + juce::String (cc) : juce::String ("not mapped");
-        g.drawText (ccText, f->bounds.getX(), f->learnButton->getY() - 17, f->bounds.getWidth(), 14, juce::Justification::centred);
-    }
-}
-
 void WorshipKeysEditor::layoutRow (std::vector<Section*> row, juce::Rectangle<int> area)
 {
     int totalControls = 0;
@@ -494,26 +451,6 @@ void WorshipKeysEditor::layoutRow (std::vector<Section*> row, juce::Rectangle<in
             else
                 c->combo->setBounds (r.withSizeKeepingCentre (juce::jmin (r.getWidth() - 4, 150), 26));
         }
-    }
-}
-
-void WorshipKeysEditor::layoutEasy()
-{
-    auto area = easyPanel.getLocalBounds();
-    const int gap = compact ? 6 : 10, n = (int) faders.size();
-    auto w = (area.getWidth() - gap * (n - 1)) / n;
-    for (auto& f : faders)
-    {
-        f->bounds = area.removeFromLeft (w);
-        area.removeFromLeft (gap);
-
-        auto r = f->bounds.reduced (6);
-        r.removeFromTop (compact ? 18 : 26);
-        auto buttonRow = r.removeFromBottom (compact ? 22 : 26);
-        f->learnButton->setBounds (buttonRow.withSizeKeepingCentre (juce::jmin (buttonRow.getWidth(), 110), buttonRow.getHeight()));
-        r.removeFromBottom (18); // CC readout
-        f->slider->setTextBoxStyle (juce::Slider::TextBoxBelow, false, juce::jmin (80, r.getWidth()), compact ? 16 : 20);
-        f->slider->setBounds (r);
     }
 }
 
@@ -562,9 +499,8 @@ void WorshipKeysEditor::resized()
             area.removeFromBottom (10);
     }
 
-    easyPanel.setBounds (area);
+    if (easyPage != nullptr) easyPage->setBounds (area);
     stageView.setBounds (area);
-    layoutEasy();
 
     // Wide screens fit everything in 3 rows; small ones get 5 shorter rows that scroll.
     auto& rows = compact ? compactRows : wideRows;

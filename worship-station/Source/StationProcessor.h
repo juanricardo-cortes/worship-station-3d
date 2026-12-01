@@ -151,6 +151,7 @@ private:
     std::atomic<float>* volParam[numPacks] {};
     std::atomic<float>* masterParam = nullptr;
     std::atomic<float>* transposeParam = nullptr;
+    spacefx::SafetyLimiter limiter;   // -1 dBFS ceiling on the station output
     std::array<std::array<int8_t, 128>, 16> playedNote {};   // the (transposed) note each held key is sounding, -1 none
     double sr = 44100.0, clock = 0, lastStepClock = -1.0e9;
     int maxBlock = 512, lastWheelZone = -1, lastPatchZone = -1, clockPos = 0, timerTicks = 0;

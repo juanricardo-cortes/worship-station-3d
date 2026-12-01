@@ -102,6 +102,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout AnthemSynthProcessor::create
     add ("revSize", "Reverb Size", Range (0, 1), 0.75f);
     add ("revTone", "Reverb Tone", skewed (1500, 14000, 6000), 7000, "Hz");
     add ("shimmer", "Shimmer", Range (0, 1), 0.0f);
+    p.push_back (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "revType", 1 }, "Reverb Type", spacefx::SpaceReverb::typeNames, 0));
     add ("bpm", "Tempo", Range (40, 220, 0.1f), 120, "BPM");
     add ("master", "Master", Range (-24, 12, 0.1f), 0, "dB");
 
@@ -185,6 +186,7 @@ void AnthemSynthProcessor::readParams (syn::Params& s, sfx::Params& f)
     f.revSize = param ("revSize");
     f.revToneHz = param ("revTone");
     f.shimmer = param ("shimmer");
+    f.revType = (int) std::lround (param ("revType"));
     f.masterDb = param ("master") + param ("level");
 }
 
