@@ -690,6 +690,31 @@ void StationProcessor::queueFromDevice (const juce::String& name, const juce::Mi
         collectors[(size_t) slot].addMessageToQueue (m);
 }
 
+juce::AudioDeviceManager* StationProcessor::getAppDeviceManager()
+{
+    if (testDeviceManager != nullptr)
+        return testDeviceManager;
+   #if JucePlugin_Build_Standalone
+    if (juce::JUCEApplicationBase::isStandaloneApp())
+        if (auto* holder = juce::StandalonePluginHolder::getInstance())
+            return &holder->deviceManager;
+   #endif
+    return nullptr;
+}
+
+void StationProcessor::saveAppDeviceSetup()
+{
+   #if JucePlugin_Build_Standalone
+    if (juce::JUCEApplicationBase::isStandaloneApp())
+        if (auto* holder = juce::StandalonePluginHolder::getInstance())
+        {
+            holder->saveAudioDeviceState();
+            if (auto* file = dynamic_cast<juce::PropertiesFile*> (holder->settings.get()))
+                file->saveIfNeeded();
+        }
+   #endif
+}
+
 void StationProcessor::timerCallback()
 {
     applyPendingPatchChange();

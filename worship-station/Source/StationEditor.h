@@ -15,11 +15,15 @@ public:
     void drawToggleButton (juce::Graphics&, juce::ToggleButton&, bool over, bool down) override;
 };
 
-// Controller setup: learn the pack selector wheel / buttons, choose switch or split routing.
-class SetupPanel : public juce::Component
+// Controller setup: audio / MIDI devices (app only), learn the pack selector wheel / buttons, choose switch or split routing.
+class SetupPanel : public juce::Component,
+                   private juce::ChangeListener,
+                   private juce::ComponentListener,
+                   private juce::AsyncUpdater
 {
 public:
     explicit SetupPanel (StationProcessor&);
+    ~SetupPanel() override;
     void paint (juce::Graphics&) override;
     void resized() override;
     void refresh (int blink);
@@ -55,7 +59,18 @@ private:
     hw::Page content;          // everything below the title; scrolls on a phone
     juce::Viewport viewport;
 
+    // AUDIO / MIDI DEVICES: only in the app (a DAW owns the devices).
+    juce::AudioDeviceManager* deviceManager = nullptr;
+    std::unique_ptr<juce::AudioDeviceSelectorComponent> audioSelector;
+    juce::TextButton bluetoothButton { "BLUETOOTH MIDI..." };
+    juce::Label audioNote;
+    juce::Rectangle<int> audioArea;
+    bool inLayout = false;
+
     void rebuildDeviceBoxes();
+    void changeListenerCallback (juce::ChangeBroadcaster*) override;
+    void componentMovedOrResized (juce::Component&, bool wasMoved, bool wasResized) override;
+    void handleAsyncUpdate() override { resized(); }
 };
 
 // Strip under the header: the current pack's patch (with favorites) and the transpose pads.

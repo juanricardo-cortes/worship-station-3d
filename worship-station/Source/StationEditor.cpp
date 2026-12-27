@@ -219,6 +219,68 @@ SetupPanel::SetupPanel (StationProcessor& p) : proc (p)
     deviceNote.setFont (juce::Font (juce::FontOptions (12.0f)));
     deviceNote.setColour (juce::Label::textColourId, colours::dim);
     content.addAndMakeVisible (deviceNote);
+
+    deviceManager = proc.getAppDeviceManager();
+    if (deviceManager != nullptr)
+    {
+        // Stereo out, MIDI inputs with tick boxes, no audio input / MIDI out.
+        audioSelector = std::make_unique<juce::AudioDeviceSelectorComponent> (*deviceManager, 0, 0, 2, 2, true, false, true, false);
+        audioSelector->setItemHeight (30);
+        audioSelector->addComponentListener (this);
+        content.addAndMakeVisible (*audioSelector);
+        deviceManager->addChangeListener (this);
+
+        if (juce::BluetoothMidiDevicePairingDialogue::isAvailable())
+        {
+            bluetoothButton.onClick = []
+            {
+                auto open = [] { juce::BluetoothMidiDevicePairingDialogue::open(); };
+                if (juce::RuntimePermissions::isRequired (juce::RuntimePermissions::bluetoothMidi)
+                    && ! juce::RuntimePermissions::isGranted (juce::RuntimePermissions::bluetoothMidi))
+                    juce::RuntimePermissions::request (juce::RuntimePermissions::bluetoothMidi, [open] (bool granted) { if (granted) open(); });
+                else
+                    open();
+            };
+            content.addAndMakeVisible (bluetoothButton);
+        }
+
+        audioNote.setFont (juce::Font (juce::FontOptions (12.0f)));
+        audioNote.setColour (juce::Label::textColourId, colours::dim);
+        audioNote.setJustificationType (juce::Justification::centredLeft);
+       #if JUCE_IOS
+        audioNote.setText ("The sound goes where iOS sends it: speaker, headphones or a USB / Bluetooth audio interface. "
+                           "A USB MIDI keyboard shows up under MIDI inputs when you plug it in; pair a Bluetooth one with BLUETOOTH MIDI.",
+                           juce::dontSendNotification);
+       #elif JUCE_ANDROID
+        audioNote.setText ("A USB MIDI keyboard (USB-C / OTG) shows up under MIDI inputs when you plug it in; "
+                           "pair a Bluetooth one with BLUETOOTH MIDI. Tick a keyboard to play from it.",
+                           juce::dontSendNotification);
+       #else
+        audioNote.setText ("The same settings as the app's Options button. Tick a keyboard under MIDI inputs to play from it.",
+                           juce::dontSendNotification);
+       #endif
+        content.addAndMakeVisible (audioNote);
+    }
+}
+
+SetupPanel::~SetupPanel()
+{
+    if (deviceManager != nullptr)
+        deviceManager->removeChangeListener (this);
+    if (audioSelector != nullptr)
+        audioSelector->removeComponentListener (this);
+}
+
+void SetupPanel::changeListenerCallback (juce::ChangeBroadcaster*)
+{
+    proc.saveAppDeviceSetup();   // remember the output / MIDI inputs right away
+    triggerAsyncUpdate();        // a new device type or MIDI input changes the section's height
+}
+
+void SetupPanel::componentMovedOrResized (juce::Component&, bool, bool wasResized)
+{
+    if (wasResized && ! inLayout)
+        triggerAsyncUpdate();
 }
 
 void SetupPanel::rebuildDeviceBoxes()
@@ -300,6 +362,15 @@ void SetupPanel::paint (juce::Graphics& g)
 void SetupPanel::paintContent (juce::Graphics& g)
 {
     auto inner = content.getLocalBounds().reduced (20, 6);
+    if (! audioArea.isEmpty())
+    {
+        g.setColour (colours::dim);
+        g.setFont (juce::Font (juce::FontOptions (13.0f, juce::Font::bold)));
+        g.drawText ("AUDIO / MIDI DEVICES", audioArea.withHeight (20), juce::Justification::centredLeft);
+        g.setColour (colours::line);
+        g.fillRect (audioArea.withTop (audioArea.getBottom() - 9).withHeight (1));
+        inner.setTop (audioArea.getBottom());
+    }
     g.setFont (juce::Font (juce::FontOptions (13.0f)));
     g.setColour (colours::dim);
     g.drawFittedText ("KeyLab Essential mk3 works out of the box: center wheel = patches, arrow buttons = Keys / Synth / Orchestra. For other controls press LEARN, then move the control on your keyboard.",
@@ -344,9 +415,32 @@ void SetupPanel::resized()
     viewport.setBounds (plateArea.withTrimmedTop (44).reduced (8, 0).withTrimmedBottom (8));
 
     constexpr int padsHeight = 20 + 40 + StationProcessor::numPads * 34;
+    auto contentW = juce::jmax (viewport.getMaximumVisibleWidth(), 740);
+
+    // The device selector sizes itself to what it shows (device type, rates, MIDI inputs): give it room, read its height.
+    auto audioH = 0;
+    if (audioSelector != nullptr)
+    {
+        inLayout = true;
+        audioSelector->setBounds (20, 6 + 24, juce::jmin (contentW - 40, 720), 1200);
+        inLayout = false;
+        audioH = 24 + audioSelector->getHeight() - 24 + 44 + 18;   // its last row is empty spacing
+    }
+
     // Page is at least this big; a smaller screen scrolls instead of squeezing.
-    content.setSize (juce::jmax (viewport.getMaximumVisibleWidth(), 740), juce::jmax (viewport.getMaximumVisibleHeight(), 600 + 3 * 38 + padsHeight + 16));
+    content.setSize (contentW, juce::jmax (viewport.getMaximumVisibleHeight(), 600 + 3 * 38 + padsHeight + 16 + audioH));
     auto inner = content.getLocalBounds().reduced (20, 6);
+    audioArea = inner.removeFromTop (audioH);
+    if (audioSelector != nullptr)
+    {
+        auto row = audioArea.withTop (audioSelector->getBottom() - 24).withHeight (44).reduced (0, 4);
+        if (bluetoothButton.isVisible())
+        {
+            bluetoothButton.setBounds (row.removeFromLeft (200));
+            row.removeFromLeft (12);
+        }
+        audioNote.setBounds (row);
+    }
     inner.removeFromTop (40);
 
     monitor.setBounds (inner.removeFromBottom (26));

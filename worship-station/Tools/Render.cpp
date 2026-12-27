@@ -149,6 +149,10 @@ int main (int argc, char** argv)
             if (keys.getProgramName (i) == "Soft Prayer Keys") keys.setCurrentProgram (i);
         st.toggleFavorite (0, keys.getCurrentProgram());
         st.pressPad (2);
+        // The app's AUDIO / MIDI DEVICES section in CONTROLLER SETUP (a DAW plugin has none).
+        juce::AudioDeviceManager devices;
+        devices.initialiseWithDefaultDevices (0, 2);
+        StationProcessor::testDeviceManager = &devices;
         std::unique_ptr<juce::AudioProcessorEditor> ed (st.createEditor());
         for (int p = 0; p < StationProcessor::numPacks; ++p)
         {
@@ -224,7 +228,11 @@ int main (int argc, char** argv)
         };
         if (auto* vp = findViewport (*ed))
         {
-            vp->setViewPosition (0, 330); // the transpose pads section
+            auto padsY = 330;
+            for (auto* c : vp->getViewedComponent()->getChildren())
+                if (auto* b = dynamic_cast<juce::TextButton*> (c); b != nullptr && b->getButtonText() == "LEARN ALL 8 PADS")
+                    padsY = b->getY() - 30;
+            vp->setViewPosition (0, padsY); // the transpose pads section
             for (int i = 0; i < 3; ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (60);
             auto img2 = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
             juce::FileOutputStream os2 (dir.getChildFile ("station_setup_pads.png"));
@@ -235,6 +243,7 @@ int main (int argc, char** argv)
         st.setTranspose (0);
         std::cout << "UI snapshots -> " << dir.getFullPathName() << "\n";
         ed.reset();
+        StationProcessor::testDeviceManager = nullptr;
         st.selectPack (0);
     }
 
@@ -371,6 +380,9 @@ int main (int argc, char** argv)
     {
         juce::File dir (argv[2]);
         dir.createDirectory();
+        juce::AudioDeviceManager devices;   // the app's AUDIO / MIDI DEVICES section in SETUP
+        devices.initialiseWithDefaultDevices (0, 2);
+        StationProcessor::testDeviceManager = &devices;
         struct Phone { const char* name; int w, h; };
         for (auto phone : { Phone { "15promax", 932, 430 }, Phone { "17promax", 956, 440 } })
         {
@@ -424,6 +436,7 @@ int main (int argc, char** argv)
             }
             hw::safeAreaOverride() = {};
         }
+        StationProcessor::testDeviceManager = nullptr;
         std::cout << "Phone snapshots done\n";
         return 0;
     }

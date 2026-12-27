@@ -106,6 +106,12 @@ public:
     void setFavoritesOnly (bool);
     int getFavoritesVersion() const { return favoritesVersion; }
 
+    // Standalone app only (null in a DAW): the app's audio / MIDI devices, shown in CONTROLLER SETUP. On iPhone and
+    // Android the app has no Options button, so that's the only place to pick them.
+    juce::AudioDeviceManager* getAppDeviceManager();
+    void saveAppDeviceSetup();   // writes the device choice to disk now (a phone app is killed, not closed)
+    static inline juce::AudioDeviceManager* testDeviceManager = nullptr;   // the test tool's stand-in
+
     // Test tool: MIDI as if it arrived from the named device in the standalone app (per-device inputs).
     void injectDeviceMidi (const juce::String& device, const juce::MidiMessage&);
 

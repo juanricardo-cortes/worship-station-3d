@@ -36,6 +36,8 @@ juce_add_plugin(WorshipStation
     IPHONE_SCREEN_ORIENTATIONS UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
     IPAD_SCREEN_ORIENTATIONS UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
     BACKGROUND_AUDIO_ENABLED TRUE
+    BLUETOOTH_PERMISSION_ENABLED TRUE
+    BLUETOOTH_PERMISSION_TEXT "Worship Station connects to Bluetooth MIDI keyboards."
     REQUIRES_FULL_SCREEN TRUE
     STATUS_BAR_HIDDEN TRUE
     PRODUCT_NAME "Worship Station 3D"
